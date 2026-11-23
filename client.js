@@ -1,0 +1,1104 @@
+window.__ModuleLoader__.load({
+  id: '@local/dsh-plugin-updater',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useEffect, useMemo, useState, useCallback, useRef } = React
+
+    const NS = 'pluginUpdater'
+    const PANEL_ID = 'plugin-updater'
+
+    /* ------------------------------------------------------------------ copy */
+
+    // The page keeps its own dictionaries, registered with the host locale
+    // service under this plugin's namespace, so its copy follows the active
+    // language without depending on any other plugin's locale data.
+    const zh = {
+      panel: '插件更新',
+      title: '插件更新',
+      subtitle: '一键检查并更新全部插件，也可逐个更新',
+      checkAll: '检查更新',
+      checking: '正在检查…',
+      refresh: '刷新列表',
+      totalBundles: '已安装插件',
+      updatableCount: '可更新',
+      checkedAt: '上次检查：{time}',
+      notChecked: '尚未检查更新',
+      loading: '正在读取已安装的插件…',
+      loadFailed: '读取插件列表失败：{reason}',
+      remoteUnavailable: '无法连接 DSH 的插件管理器，请刷新页面后重试。',
+      empty: '没有找到可以检查更新的已安装插件。',
+      emptyHint: '只有从 npm 注册表安装的插件可以检查新版本；DSH 自带插件随 DSH 一起更新。',
+      colName: '插件',
+      colVersion: '当前版本',
+      colLatest: '最新版本',
+      colStatus: '状态',
+      colAction: '操作',
+      statusUnknown: '未检查',
+      statusLatest: '已是最新',
+      statusOutdated: '有新版本',
+      statusChecking: '检查中',
+      statusError: '检查失败',
+      statusNotUpdatable: '不可更新',
+      update: '更新',
+      updating: '正在更新…',
+      confirmUpdate: '将“{name}”从 {from} 更新到 {to}。更新期间插件会先卸载再重新安装，完成后可能需要重启 DSH。',
+      updateNow: '开始更新',
+      cancel: '取消',
+      close: '关闭',
+      updateApplied: '“{name}”已更新到 {version}。',
+      updateRestart: '“{name}”已更新到 {version}，请重启 DSH 使更改生效。',
+      updateOverridden: '“{name}”已更新到 {version}，但被更高优先级的配置覆盖，当前未生效。',
+      updateFailed: '更新失败：{reason}',
+      updateRestored: '已恢复到更新前的版本。',
+      updateRestoreFailed: '恢复原版本也失败了，请在「插件」页面手动确认。',
+      updateCancelled: '更新已取消。',
+      updateLost: '没有收到 DSH 的回应，更新可能仍在后台进行，请在「插件」页面确认结果。',
+      retry: '重试',
+      updateAll: '一键更新全部',
+      updateAllNow: '全部更新',
+      confirmUpdateAll: '将一次更新以下 {count} 个插件。每个插件会依次卸载并重新安装，完成后可能需要在 DSH 中确认或重启。',
+      bulkProgress: '正在更新 {done}/{total}：{name}',
+      bulkUpdated: '已更新 {count} 个：{names}',
+      bulkFailed: '{count} 个更新失败：{names}',
+      bulkRestart: '其中 {count} 个需要重启 DSH 才生效。',
+      bulkNothing: '所有插件都已是最新版本，无需更新。',
+      errorNetwork: '无法连接注册表，请检查网络或代理设置。',
+      errorNotFound: '注册表上没有找到这个包。',
+      errorNotUpdatable: '这个插件不是从 npm 注册表安装的，无法检查新版本。',
+      errorGeneric: '检查失败',
+      rebootNote: '更新会替换磁盘上的插件文件。正在运行的插件可能需要重启 DSH 后才切换到新版本。',
+    }
+
+    const en = {
+      panel: 'Plugin updates',
+      title: 'Plugin updates',
+      subtitle: 'Check and update every plugin at once, or one by one',
+      checkAll: 'Check for updates',
+      checking: 'Checking…',
+      refresh: 'Refresh list',
+      totalBundles: 'Installed plugins',
+      updatableCount: 'Updates available',
+      checkedAt: 'Last checked: {time}',
+      notChecked: 'Not checked yet',
+      loading: 'Reading installed plugins…',
+      loadFailed: 'Could not read the plugin list: {reason}',
+      remoteUnavailable: "Could not reach DSH's plugin manager. Reload the page and try again.",
+      empty: 'No installed plugin can be checked for updates.',
+      emptyHint: 'Only plugins installed from an npm registry have published versions to check; plugins shipped with DSH update together with DSH.',
+      colName: 'Plugin',
+      colVersion: 'Installed',
+      colLatest: 'Latest',
+      colStatus: 'Status',
+      colAction: 'Action',
+      statusUnknown: 'Not checked',
+      statusLatest: 'Up to date',
+      statusOutdated: 'Update available',
+      statusChecking: 'Checking',
+      statusError: 'Check failed',
+      statusNotUpdatable: 'Not updatable',
+      update: 'Update',
+      updating: 'Updating…',
+      confirmUpdate: 'Update “{name}” from {from} to {to}. The plugin is removed and reinstalled during the update; DSH may need a restart afterwards.',
+      updateNow: 'Start update',
+      cancel: 'Cancel',
+      close: 'Close',
+      updateApplied: '“{name}” was updated to {version}.',
+      updateRestart: '“{name}” was updated to {version}. Restart DSH to apply the change.',
+      updateOverridden: '“{name}” was updated to {version}, but a higher-priority configuration overrides it, so it is not in effect.',
+      updateFailed: 'Update failed: {reason}',
+      updateRestored: 'The previous version was restored.',
+      updateRestoreFailed: 'Restoring the previous version also failed; check the Plugins page manually.',
+      updateCancelled: 'The update was cancelled.',
+      updateLost: 'DSH did not answer; the update may still be running. Check the result on the Plugins page.',
+      retry: 'Retry',
+      updateAll: 'Update all',
+      updateAllNow: 'Update all',
+      confirmUpdateAll: 'Update these {count} plugins in one go. Each is removed and reinstalled in turn; DSH may need a confirmation or restart afterwards.',
+      bulkProgress: 'Updating {done}/{total}: {name}',
+      bulkUpdated: 'Updated {count}: {names}',
+      bulkFailed: '{count} failed: {names}',
+      bulkRestart: '{count} of them need a DSH restart to take effect.',
+      bulkNothing: 'All plugins are already up to date.',
+      errorNetwork: 'Could not reach the registry. Check the network or proxy settings.',
+      errorNotFound: 'The registry does not have this package.',
+      errorNotUpdatable: 'This plugin was not installed from an npm registry, so it has no versions to check.',
+      errorGeneric: 'Check failed',
+      rebootNote: 'An update replaces the plugin files on disk. A plugin that is already running may only switch to the new version after DSH restarts.',
+    }
+
+    function fill(template, params) {
+      if (typeof template !== 'string') return ''
+      if (params === undefined) return template
+      return template.replace(/\{(\w+)\}/g, (whole, key) => {
+        const value = params[key]
+        return value === undefined ? whole : String(value)
+      })
+    }
+
+    function translate(key, params) {
+      return fill(zh[key] ?? en[key] ?? key, params)
+    }
+
+    /* ----------------------------------------------------------------- style */
+
+    const CSS = `
+/* Every selector is scoped under this plugin's own root class and uses only
+   --dsw-alias-* theme tokens for color, so light/dark follows the host. */
+.dsh-pu-root {
+  --pu-inset: clamp(24px, 4vw, 48px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 0 var(--pu-inset);
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+
+@media (max-width: 767px) {
+  .dsh-pu-root { --pu-inset: 20px; }
+}
+
+.dsh-pu-root > * { flex: none; width: 100%; max-width: 960px; }
+
+.dsh-pu-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  box-sizing: border-box;
+  padding-top: 28px;
+  padding-bottom: 16px;
+}
+
+.dsh-pu-heading { min-width: 0; max-width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.dsh-pu-title { margin: 0; font-size: 20px; font-weight: 500; line-height: 28px; }
+.dsh-pu-subtitle { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.dsh-pu-head-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.dsh-pu-body {
+  flex: 1;
+  min-height: 0;
+  width: calc(100% + 2 * var(--pu-inset));
+  max-width: none;
+  margin-inline: calc(-1 * var(--pu-inset));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  padding: 0 var(--pu-inset) 48px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.dsh-pu-body > * { flex: none; width: 100%; max-width: 960px; }
+
+.dsh-pu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.dsh-pu-btn:hover:not(:disabled) { background: var(--dsw-alias-bg-layer-2); }
+.dsh-pu-btn:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsh-pu-btn:disabled { opacity: 0.45; cursor: default; }
+
+.dsh-pu-btn[data-variant='primary'] {
+  background: var(--dsw-alias-brand-primary);
+  border-color: transparent;
+  color: #fff;
+}
+
+.dsh-pu-btn[data-variant='primary']:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--dsw-alias-brand-primary) 88%, #000);
+}
+
+.dsh-pu-btn[data-size='sm'] { height: 26px; padding: 0 10px; font-size: 12px; }
+
+.dsh-pu-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 20px;
+  padding: 12px 16px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-pu-metric { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.dsh-pu-metric strong { font-size: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); font-variant-numeric: tabular-nums; }
+.dsh-pu-metric[data-tone='warn'] strong { color: var(--dsw-alias-state-warn-primary); }
+.dsh-pu-spacer { flex: 1; }
+.dsh-pu-stamp { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+
+.dsh-pu-table {
+  display: flex;
+  flex-direction: column;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  overflow: hidden;
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.dsh-pu-thead,
+.dsh-pu-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px 110px 132px 172px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+}
+
+.dsh-pu-thead {
+  height: 34px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-pu-row {
+  min-height: 58px;
+  padding-block: 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.dsh-pu-row:last-child { border-bottom: 0; }
+.dsh-pu-ident { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.dsh-pu-name {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-pu-desc {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--dsw-alias-label-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dsh-pu-ver { font-size: 13px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dsh-pu-ver[data-latest='true'] { color: var(--dsw-alias-state-success-primary); font-weight: 500; }
+
+.dsh-pu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  font-size: 12px;
+  line-height: 1;
+  color: var(--dsw-alias-label-secondary);
+  white-space: nowrap;
+}
+
+.dsh-pu-chip[data-tone='ok'] { color: var(--dsw-alias-state-success-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 40%, transparent); }
+.dsh-pu-chip[data-tone='warn'] { color: var(--dsw-alias-state-warn-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 40%, transparent); }
+.dsh-pu-chip[data-tone='error'] { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent); }
+.dsh-pu-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+
+.dsh-pu-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+
+.dsh-pu-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  border-radius: var(--dsw-radius-sm);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.dsh-pu-message[data-tone='error'] { border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 45%, transparent); }
+.dsh-pu-message[data-tone='ok'] { border-color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 45%, transparent); }
+.dsh-pu-message[data-tone='warn'] { border-color: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, transparent); }
+.dsh-pu-message-text { flex: 1; min-width: 200px; }
+
+.dsh-pu-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
+.dsh-pu-empty p { margin: 0; }
+
+.dsh-pu-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  box-sizing: border-box;
+  background: color-mix(in srgb, #000 42%, transparent);
+}
+
+.dsh-pu-modal {
+  width: 100%;
+  max-width: 460px;
+  box-sizing: border-box;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-radius: var(--dsw-radius-lg);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-overlay);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: 0 12px 32px color-mix(in srgb, #000 28%, transparent);
+  font-family: var(--dsw-font-family);
+}
+
+.dsh-pu-modal-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
+.dsh-pu-modal-text { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.dsh-pu-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.dsh-pu-modal-lead { margin: 0 0 8px; }
+.dsh-pu-modal-list {
+  margin: 0; padding: 8px 10px; list-style: none;
+  max-height: 240px; overflow-y: auto;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-1);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.dsh-pu-modal-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 18px; }
+.dsh-pu-modal-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); }
+.dsh-pu-modal-ver { flex: none; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.dsh-pu-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 880px) {
+  .dsh-pu-thead { display: none; }
+  .dsh-pu-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .dsh-pu-actions { grid-column: 2; grid-row: 1 / span 2; }
+  .dsh-pu-cell-version { display: none; }
+}
+`
+
+    /* ----------------------------------------------------------------- icons */
+
+    function IconRefresh({ size = 16 }) {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size, fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: 'false',
+      },
+        h('path', { d: 'M3.5 12a8.5 8.5 0 0 1 14.4-6.1L21 9', key: 'a' }),
+        h('path', { d: 'M21 4v5h-5', key: 'b' }),
+        h('path', { d: 'M20.5 12a8.5 8.5 0 0 1-14.4 6.1L3 15', key: 'c' }),
+        h('path', { d: 'M3 20v-5h5', key: 'd' }))
+    }
+
+    function PanelIcon({ size = 18 }) {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size, fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, focusable: 'false',
+      },
+        h('path', { d: 'M12 3.5a8.5 8.5 0 1 1-8.06 5.77', key: 'a' }),
+        h('path', { d: 'M3.5 4.6v4.4h4.4', key: 'b' }),
+        h('path', { d: 'M12 8.2v4.4l2.9 1.7', key: 'c' }))
+    }
+
+    /* ------------------------------------------------------------ presentation */
+
+    const NETWORK_PROBLEMS = new Set(['network', 'unknown'])
+
+    const STATUS_COPY = {
+      unknown: ['statusUnknown', 'normal'],
+      latest: ['statusLatest', 'ok'],
+      outdated: ['statusOutdated', 'warn'],
+      checking: ['statusChecking', 'normal'],
+      error: ['statusError', 'error'],
+      notUpdatable: ['statusNotUpdatable', 'normal'],
+      updating: ['updating', 'normal'],
+    }
+
+    /**
+     * Whether the Host can replace this bundle with a newer registry version.
+     *
+     * `BundleInfo.update` is authoritative when the Host sends it. This Host
+     * version omits the field for every bundle, so the decision falls back to
+     * the same facts the Host's own eligibility check reads: a third-party
+     * bundle installed in this profile, whose saved source is a plain registry
+     * spec under its own name. A `link:` path, a `git+…` URL, and an `npm:`
+     * alias are not updatable this way, and a bundle carrying plugin
+     * management cannot be removed, so it cannot be replaced either.
+     */
+    function updateKind(bundle) {
+      if (bundle.update === 'registry' || bundle.update === 'git') return bundle.update
+      if (bundle.installed !== true || bundle.availability !== 'profile' || bundle.official === true) return undefined
+      if (bundle.readOnlyReason !== undefined) return undefined
+      const source = bundle.source
+      if (typeof source !== 'string' || source.length === 0) return undefined
+      if (/^(?:link:|file:|portal:|git\+|git:|https?:\/\/|github:)/i.test(source)) {
+        return /^git[+:]|^https?:\/\/.*\.git(?:#|$)/i.test(source) && /[#@][0-9a-f]{40}\b/i.test(source) ? 'git' : undefined
+      }
+      // A registry spec names `name@range`; an `npm:`-aliased range is another package.
+      const at = source.startsWith('@') ? source.indexOf('@', source.indexOf('/')) : source.indexOf('@')
+      if (at <= 0) return undefined
+      const packageName = source.slice(0, at)
+      const range = source.slice(at + 1)
+      if (packageName !== bundle.name) return undefined
+      if (range.length > 0 && range.includes(':')) return undefined
+      return 'registry'
+    }
+
+    /**
+     * One row's status, derived only from what the Host answered.
+     * `check` is the page's per-package record of the last version query.
+     */
+    function rowState(bundle, check, updating) {
+      if (updating) return { kind: 'updating' }
+      if (updateKind(bundle) !== 'registry') return { kind: 'notUpdatable' }
+      if (check === undefined) return { kind: 'unknown' }
+      if (check.phase === 'checking') return { kind: 'checking' }
+      const list = check.list
+      if (list === undefined || list.status !== 'listed') {
+        return { kind: 'error', problem: list === undefined ? 'unknown' : list.problem }
+      }
+      const newest = Array.isArray(list.versions) ? list.versions[0] : undefined
+      if (newest === undefined) return { kind: 'latest' }
+      return { kind: 'outdated', target: newest, registry: list.registry }
+    }
+
+    function StatusChip({ state, t }) {
+      const copy = STATUS_COPY[state.kind] ?? STATUS_COPY.unknown
+      return h('span', { className: 'dsh-pu-chip', 'data-tone': copy[1] },
+        h('span', { className: 'dsh-pu-dot', 'aria-hidden': true }),
+        t(copy[0]))
+    }
+
+    function errorText(problem, t) {
+      if (problem === 'not-updatable') return t('errorNotUpdatable')
+      if (problem === 'not-found') return t('errorNotFound')
+      if (NETWORK_PROBLEMS.has(problem)) return t('errorNetwork')
+      return t('errorGeneric')
+    }
+
+    function formatTime(ms, locale) {
+      try {
+        return new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+      } catch {
+        return new Date(ms).toLocaleTimeString()
+      }
+    }
+
+    /** Read a `LocalizedText` (`string | { en, [locale] }`) in the active locale. */
+    function localizedText(value, locale) {
+      if (value === undefined || value === null) return undefined
+      if (typeof value === 'string') return value.length > 0 ? value : undefined
+      if (typeof value !== 'object') return undefined
+      const prefix = String(locale ?? 'zh').split('-')[0].toLowerCase()
+      const candidates = [locale, prefix, 'zh', 'en']
+      for (const key of candidates) {
+        if (key !== undefined && typeof value[key] === 'string' && value[key].length > 0) return value[key]
+      }
+      const first = Object.values(value).find(item => typeof item === 'string' && item.length > 0)
+      return typeof first === 'string' ? first : undefined
+    }
+
+    /* ---------------------------------------------------------------- dialog */
+
+    /**
+     * Confirmation for one package (`subject`) or a whole batch (`batch`).
+     * A batch lists every package and its target version, so one click can
+     * still be reviewed before it replaces that many installations.
+     */
+    function ConfirmDialog({ open, subject, batch, t, busy, onConfirm, onCancel }) {
+      const boxRef = useRef(null)
+
+      useEffect(() => {
+        if (!open) return undefined
+        const doc = globalThis.document
+        const onKey = (event) => {
+          if (event.key === 'Escape' && !busy) {
+            event.preventDefault()
+            onCancel()
+          }
+        }
+        doc?.addEventListener('keydown', onKey)
+        return () => { doc?.removeEventListener('keydown', onKey) }
+      }, [open, busy, onCancel])
+
+      useEffect(() => {
+        if (!open) return undefined
+        const doc = globalThis.document
+        const previous = doc?.activeElement
+        boxRef.current?.focus()
+        return () => {
+          if (previous !== undefined && previous !== null && typeof previous.focus === 'function') previous.focus()
+        }
+      }, [open])
+
+      if (!open) return null
+      const single = subject !== null && subject !== undefined
+      const many = Array.isArray(batch) ? batch : []
+      if (!single && many.length === 0) return null
+
+      const body = single
+        ? h('p', { className: 'dsh-pu-modal-text', id: 'dsh-pu-modal-text' },
+          t('confirmUpdate', { name: subject.name, from: subject.from ?? '—', to: subject.to }))
+        : h('div', { className: 'dsh-pu-modal-text', id: 'dsh-pu-modal-text' },
+          h('p', { className: 'dsh-pu-modal-lead' }, t('confirmUpdateAll', { count: String(many.length) })),
+          h('ul', { className: 'dsh-pu-modal-list' },
+            many.map(item => h('li', { key: item.name },
+              h('span', { className: 'dsh-pu-modal-name', title: item.name }, item.name),
+              h('span', { className: 'dsh-pu-modal-ver' }, `${item.from ?? '—'} → ${item.to}`)))))
+
+      return h('div', {
+        className: 'dsh-pu-modal-scrim',
+        onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onCancel() },
+      },
+      h('div', {
+        className: 'dsh-pu-modal',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'dsh-pu-modal-title',
+        'aria-describedby': 'dsh-pu-modal-text',
+        tabIndex: -1,
+        ref: boxRef,
+      },
+      h('h2', { className: 'dsh-pu-modal-title', id: 'dsh-pu-modal-title' },
+        single ? t('update') : t('updateAll')),
+      body,
+      h('div', { className: 'dsh-pu-modal-foot' },
+        h('button', { type: 'button', className: 'dsh-pu-btn', onClick: onCancel, disabled: busy }, t('cancel')),
+        h('button', {
+          type: 'button',
+          className: 'dsh-pu-btn',
+          'data-variant': 'primary',
+          onClick: onConfirm,
+          disabled: busy,
+        }, busy ? t('updating') : single ? t('updateNow') : t('updateAllNow')))))
+    }
+
+    /* ------------------------------------------------------------------- page */
+
+    /**
+     * The update page. `manager` is the Host's `pluginManager` Remote namespace
+     * injected by `apply`, and `t` is bound by the host locale service from the
+     * `locale` option of the registration.
+     */
+    function PluginUpdatesPage(props) {
+      const t = typeof props.t === 'function' ? props.t : translate
+      const manager = props.manager
+      const localeId = props.localeId
+
+      const [bundles, setBundles] = useState([])
+      const [listState, setListState] = useState({ phase: 'loading', reason: undefined })
+      const [checks, setChecks] = useState({})
+      const [checkedAt, setCheckedAt] = useState(undefined)
+      const [notice, setNotice] = useState(null)
+      const [updatingName, setUpdatingName] = useState(null)
+      const [subject, setSubject] = useState(null)
+      const [batch, setBatch] = useState(null)
+
+      const aliveRef = useRef(true)
+      const busyRef = useRef(false)
+      // The packages the batch confirmation was opened for, read by the
+      // handler after `setBatch(null)` has cleared the visible list.
+      const batchRef = useRef(null)
+      // Latest per-package check records, readable from a loop that outlives
+      // the render its callback was created in.
+      const checksRef = useRef({})
+      checksRef.current = checks
+
+      useEffect(() => {
+        aliveRef.current = true
+        return () => { aliveRef.current = false }
+      }, [])
+
+      const updatable = useMemo(
+        () => bundles.filter(bundle => updateKind(bundle) === 'registry'),
+        [bundles],
+      )
+
+      const readBundles = useCallback(async () => {
+        if (manager === undefined) {
+          setListState({ phase: 'failed', reason: 'remote-unavailable' })
+          return
+        }
+        setListState(current => (current.phase === 'ready' ? current : { phase: 'loading', reason: undefined }))
+        let answer
+        try {
+          answer = await manager.listBundles()
+        } catch (error) {
+          if (!aliveRef.current) return
+          setListState({ phase: 'failed', reason: String(error?.message ?? error) })
+          return
+        }
+        if (!aliveRef.current) return
+        if (answer?.ok !== true) {
+          setListState({ phase: 'failed', reason: answer?.error?.message ?? 'unknown' })
+          return
+        }
+        const value = Array.isArray(answer.value) ? answer.value : []
+        const rows = value
+          .filter(bundle => bundle !== null && typeof bundle === 'object' && typeof bundle.name === 'string')
+          .filter(bundle => bundle.installed === true && bundle.official !== true)
+          .sort((a, b) => a.name.localeCompare(b.name))
+        setBundles(rows)
+        setListState({ phase: 'ready', reason: undefined })
+      }, [manager])
+
+      const checkOne = useCallback(async (name) => {
+        if (manager === undefined) return
+        setChecks(current => ({ ...current, [name]: { phase: 'checking', list: current[name]?.list } }))
+        let answer
+        try {
+          answer = await manager.listVersions(name, {})
+        } catch (error) {
+          if (!aliveRef.current) return
+          setChecks(current => ({
+            ...current,
+            [name]: { phase: 'done', list: { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) } },
+          }))
+          return
+        }
+        if (!aliveRef.current) return
+        const list = answer?.ok === true
+          ? answer.value
+          : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
+        setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
+        setCheckedAt(Date.now())
+      }, [manager])
+
+      const checkAll = useCallback(async () => {
+        if (busyRef.current) return
+        busyRef.current = true
+        setNotice(null)
+        try {
+          // One package's registry lookups at a time, so a single click does
+          // not fan out into many simultaneous network requests.
+          for (const bundle of updatable) {
+            if (!aliveRef.current) return
+            await checkOne(bundle.name)
+          }
+        } finally {
+          busyRef.current = false
+        }
+      }, [updatable, checkOne])
+
+      useEffect(() => { void readBundles() }, [readBundles])
+
+      // A change from this page, the Plugins page, or the CLI makes the list
+      // worth reading again; the forwarded event carries no payload.
+      useEffect(() => {
+        const remote = props.remote
+        if (remote === undefined || typeof remote.$on !== 'function') return undefined
+        try {
+          return remote.$on('plugin-manager/changed', () => { void readBundles() })
+        } catch {
+          return undefined
+        }
+      }, [props.remote, readBundles])
+
+      /**
+       * Update one package and report what the Host said.
+       * @returns `{ tone, text }` for the notice, or `{ ok: true }` when the
+       *   caller collects the outcomes itself.
+       */
+      const updateOne = useCallback(async (target, options) => {
+        if (manager === undefined) return { ok: false, tone: 'error', text: t('updateLost') }
+        setUpdatingName(target.name)
+        let answer
+        try {
+          answer = await manager.updateBundle(target.name, target.to, {
+            // Omit an unknown registry rather than sending `null`: the Host
+            // treats a named registry as "ask this one", so `null` would pin
+            // the update to a registry literal, while an absent option falls
+            // back to the registry the package was installed from.
+            ...target.registry === undefined || target.registry === null ? {} : { registry: target.registry },
+            requestId: globalThis.crypto.randomUUID(),
+          })
+        } catch (error) {
+          if (!aliveRef.current) return { ok: false, tone: 'error', text: `${t('updateLost')} ${String(error?.message ?? error)}` }
+          return { ok: false, tone: 'error', text: `${t('updateLost')} ${String(error?.message ?? error)}` }
+        }
+        if (!aliveRef.current) return { ok: false, tone: 'error', text: t('updateLost') }
+        if (answer?.ok !== true) return { ok: false, tone: 'error', text: t('updateLost') }
+        const result = answer.value
+        const change = result.result ?? {}
+        if (change.application === 'failed') {
+          const restored = result.restore === undefined
+            ? ''
+            : ` ${result.restore.result?.application === 'failed' ? t('updateRestoreFailed') : t('updateRestored')}`
+          const reason = change.error?.diagnostic ?? change.error?.code ?? ''
+          return { ok: false, tone: 'error', text: t('updateFailed', { reason }) + restored }
+        }
+        if (change.application === 'cancelled') return { ok: false, tone: 'warn', text: t('updateCancelled') }
+        if (change.application === 'restart-required') {
+          return { ok: true, tone: 'warn', text: t('updateRestart', { name: target.name, version: result.to }) }
+        }
+        if (change.application === 'overridden') {
+          return { ok: true, tone: 'warn', text: t('updateOverridden', { name: target.name, version: result.to }) }
+        }
+        return { ok: true, tone: 'ok', text: t('updateApplied', { name: target.name, version: result.to }) }
+      }, [manager, t])
+
+      const runUpdate = useCallback(async () => {
+        const target = subject
+        if (target === null) return
+        setSubject(null)
+        setNotice(null)
+        const outcome = await updateOne(target)
+        if (!aliveRef.current) return
+        setUpdatingName(null)
+        setNotice({ tone: outcome.tone, text: outcome.text })
+        await readBundles()
+        if (aliveRef.current) await checkOne(target.name)
+      }, [subject, updateOne, readBundles, checkOne])
+
+      /**
+       * Update every package that currently offers a newer version, one after
+       * another so each reinstallation settles before the next begins, and
+       * report one combined outcome instead of a notice per package.
+       */
+      const runUpdateAll = useCallback(async () => {
+        const targets = batchRef.current
+        if (targets === null || targets.length === 0) return
+        setBatch(null)
+        batchRef.current = null
+        setNotice(null)
+        const updated = []
+        const failed = []
+        const restarts = []
+        for (const target of targets) {
+          if (!aliveRef.current) return
+          // eslint-disable-next-line no-await-in-loop -- one reinstallation at a time
+          const outcome = await updateOne(target)
+          if (!aliveRef.current) return
+          if (!outcome.ok) failed.push(target.name)
+          else {
+            updated.push(target.name)
+            if (outcome.tone === 'warn') restarts.push(target.name)
+          }
+          // Reflect each finished package while the rest keep running.
+          setNotice({
+            tone: failed.length > 0 ? 'warn' : 'ok',
+            text: t('bulkProgress', {
+              done: String(updated.length + failed.length),
+              total: String(targets.length),
+              name: target.name,
+            }),
+          })
+        }
+        if (!aliveRef.current) return
+        setUpdatingName(null)
+        const parts = []
+        if (updated.length > 0) parts.push(t('bulkUpdated', { count: String(updated.length), names: updated.join('、') }))
+        if (failed.length > 0) parts.push(t('bulkFailed', { count: String(failed.length), names: failed.join('、') }))
+        if (restarts.length > 0) parts.push(t('bulkRestart', { count: String(restarts.length) }))
+        setNotice({
+          tone: failed.length > 0 ? 'error' : restarts.length > 0 ? 'warn' : 'ok',
+          text: parts.join(' ') || t('bulkNothing'),
+        })
+        await readBundles()
+        if (!aliveRef.current) return
+        for (const name of updated) {
+          if (!aliveRef.current) return
+          // eslint-disable-next-line no-await-in-loop -- keep registry lookups sequential
+          await checkOne(name)
+        }
+      }, [updateOne, readBundles, checkOne, t])
+
+      /**
+       * The one-click path: check every registry package that has not been
+       * checked yet, then confirm the whole set of newer versions at once.
+       */
+      const checkAndUpdateAll = useCallback(async () => {
+        if (busyRef.current) return
+        busyRef.current = true
+        setNotice(null)
+        try {
+          for (const bundle of updatable) {
+            const check = checksRef.current[bundle.name]
+            if (check?.phase === 'done') continue
+            if (!aliveRef.current) return
+            await checkOne(bundle.name)
+          }
+        } finally {
+          busyRef.current = false
+        }
+        if (!aliveRef.current) return
+        const targets = []
+        for (const bundle of updatable) {
+          const check = checksRef.current[bundle.name]
+          if (check?.phase !== 'done' || check.list?.status !== 'listed') continue
+          const newest = Array.isArray(check.list.versions) ? check.list.versions[0] : undefined
+          if (newest === undefined) continue
+          targets.push({
+            name: bundle.name,
+            from: bundle.version,
+            to: newest.version,
+            registry: check.list.registry,
+          })
+        }
+        if (targets.length === 0) {
+          setNotice({ tone: 'ok', text: t('bulkNothing') })
+          return
+        }
+        batchRef.current = targets
+        setBatch(targets)
+      }, [updatable, checkOne, t])
+
+      const updateCount = useMemo(() => updatable.filter((bundle) => {
+        const check = checks[bundle.name]
+        return check?.phase === 'done'
+          && check.list?.status === 'listed'
+          && Array.isArray(check.list.versions)
+          && check.list.versions.length > 0
+      }).length, [updatable, checks])
+
+      const checking = updatable.some(bundle => checks[bundle.name]?.phase === 'checking')
+
+      const renderRow = (bundle) => {
+        const check = checks[bundle.name]
+        const state = rowState(bundle, check, updatingName === bundle.name)
+        const target = state.kind === 'outdated' ? state.target : undefined
+        const title = localizedText(bundle.meta?.title, localeId) ?? bundle.name
+        const description = localizedText(bundle.meta?.description, localeId) ?? bundle.description
+        return h('div', {
+          className: 'dsh-pu-row',
+          key: bundle.name,
+          role: 'row',
+          'data-plugin': bundle.name,
+        },
+        h('div', { className: 'dsh-pu-ident', role: 'cell' },
+          h('div', { className: 'dsh-pu-name', title: bundle.name }, title),
+          description === undefined ? null : h('div', { className: 'dsh-pu-desc', title: description }, description)),
+        h('div', { className: 'dsh-pu-ver dsh-pu-cell-version', role: 'cell' }, bundle.version ?? '—'),
+        h('div', { className: 'dsh-pu-ver', role: 'cell', 'data-latest': target !== undefined ? 'true' : 'false' },
+          target === undefined ? '—' : target.version),
+        h('div', { role: 'cell' }, h(StatusChip, { state, t })),
+        h('div', { className: 'dsh-pu-actions', role: 'cell' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            'data-size': 'sm',
+            disabled: checking || updatingName !== null || check?.phase === 'checking',
+            onClick: () => { void checkOne(bundle.name) },
+          }, check === undefined ? t('checkAll') : t('retry')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            'data-variant': 'primary',
+            'data-size': 'sm',
+            disabled: target === undefined || updatingName !== null,
+            onClick: () => {
+              setSubject({
+                name: bundle.name,
+                from: bundle.version,
+                to: target.version,
+                registry: state.registry ?? null,
+              })
+            },
+          }, updatingName === bundle.name ? t('updating') : t('update'))))
+      }
+
+      const head = h('div', { className: 'dsh-pu-head' },
+        h('div', { className: 'dsh-pu-heading' },
+          h('h1', { className: 'dsh-pu-title' }, t('title')),
+          h('p', { className: 'dsh-pu-subtitle' }, t('subtitle'))),
+        h('div', { className: 'dsh-pu-head-actions' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            disabled: listState.phase !== 'ready' || checking || updatingName !== null,
+            onClick: () => { void readBundles() },
+          }, t('refresh')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null,
+            onClick: () => { void checkAll() },
+          }, checking ? t('checking') : t('checkAll')),
+          // The one-click path: check what is stale, then offer every newer
+          // version as a single confirmed batch.
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            'data-variant': 'primary',
+            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null,
+            onClick: () => { void checkAndUpdateAll() },
+          },
+          h(IconRefresh, { size: 14 }),
+          updatingName === null ? t('updateAll') : t('updating'))))
+
+      const summary = h('div', { className: 'dsh-pu-summary' },
+        h('div', { className: 'dsh-pu-metric' },
+          h('strong', null, String(updatable.length)),
+          h('span', null, t('totalBundles'))),
+        h('div', { className: 'dsh-pu-metric', 'data-tone': updateCount > 0 ? 'warn' : 'normal' },
+          h('strong', null, String(updateCount)),
+          h('span', null, t('updatableCount'))),
+        h('div', { className: 'dsh-pu-spacer' }),
+        h('p', { className: 'dsh-pu-stamp' },
+          checkedAt === undefined ? t('notChecked') : t('checkedAt', { time: formatTime(checkedAt, localeId) })))
+
+      let content
+      if (listState.phase === 'loading') {
+        content = h('div', { className: 'dsh-pu-table' },
+          h('div', { className: 'dsh-pu-empty', role: 'status' }, t('loading')))
+      } else if (listState.phase === 'failed') {
+        content = h('div', { className: 'dsh-pu-message', 'data-tone': 'error', role: 'alert' },
+          h('span', { className: 'dsh-pu-message-text' },
+            listState.reason === 'remote-unavailable'
+              ? t('remoteUnavailable')
+              : t('loadFailed', { reason: listState.reason ?? '' })),
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            'data-size': 'sm',
+            onClick: () => { void readBundles() },
+          }, t('retry')))
+      } else if (bundles.length === 0) {
+        content = h('div', { className: 'dsh-pu-table' },
+          h('div', { className: 'dsh-pu-empty' },
+            h('p', null, t('empty')),
+            h('p', null, t('emptyHint'))))
+      } else {
+        content = h('div', { className: 'dsh-pu-table', role: 'table', 'aria-label': t('title') },
+          h('div', { className: 'dsh-pu-thead', role: 'row' },
+            h('span', { role: 'columnheader', key: 'n' }, t('colName')),
+            h('span', { role: 'columnheader', className: 'dsh-pu-cell-version', key: 'v' }, t('colVersion')),
+            h('span', { role: 'columnheader', key: 'l' }, t('colLatest')),
+            h('span', { role: 'columnheader', key: 's' }, t('colStatus')),
+            h('span', { role: 'columnheader', key: 'a' }, t('colAction'))),
+          bundles.map(renderRow))
+      }
+
+      return h('div', { className: 'dsh-pu-root' },
+        head,
+        h('div', { className: 'dsh-pu-body' },
+          summary,
+          notice === null
+            ? null
+            : h('div', {
+              className: 'dsh-pu-message',
+              'data-tone': notice.tone,
+              role: notice.tone === 'error' ? 'alert' : 'status',
+            },
+            h('span', { className: 'dsh-pu-message-text' }, notice.text),
+            h('button', {
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-size': 'sm',
+              onClick: () => { setNotice(null) },
+            }, t('close'))),
+          content,
+          h('p', { className: 'dsh-pu-stamp' }, t('rebootNote'))),
+        h(ConfirmDialog, {
+          open: subject !== null || batch !== null,
+          subject,
+          batch,
+          t,
+          busy: updatingName !== null,
+          onConfirm: () => { if (subject !== null) void runUpdate(); else void runUpdateAll() },
+          onCancel: () => { setSubject(null); setBatch(null); batchRef.current = null },
+        }))
+    }
+
+    /* ------------------------------------------------------------------ apply */
+
+    return {
+      // `remote.pluginManager` is the Host capability this page drives; listed
+      // in `inject` so the plugin stays inactive in a composition without it
+      // instead of registering a page that could never do anything.
+      inject: ['slots', 'locale', 'remote', 'remote.pluginManager'],
+      apply(ctx) {
+        // One stylesheet for the plugin's lifetime, removed when it unloads.
+        const doc = globalThis.document
+        if (doc !== undefined && doc.querySelector('style[data-dsh-plugin-updater]') === null) {
+          const style = doc.createElement('style')
+          style.setAttribute('data-dsh-plugin-updater', '')
+          style.textContent = CSS
+          doc.head.appendChild(style)
+        }
+        ctx.effect(() => () => {
+          globalThis.document?.querySelector('style[data-dsh-plugin-updater]')?.remove()
+        }, 'plugin-updater: page styles')
+
+        const locale = ctx.get('locale')
+        if (locale !== undefined && typeof locale.register === 'function') {
+          ctx.effect(
+            () => locale.register(NS, { zh, en }),
+            'plugin-updater: dictionaries',
+          )
+        }
+
+        const manager = ctx.get('remote')?.pluginManager
+        const remote = ctx.get('remote')
+
+        const copy = (key, params) => translate(key, params)
+        const activeLocale = () => {
+          try {
+            const value = locale?.getSnapshot?.()?.id ?? locale?.getLocale?.()?.id
+            return typeof value === 'string' ? value : 'zh-CN'
+          } catch {
+            return 'zh-CN'
+          }
+        }
+
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist',
+          id: PANEL_ID,
+          order: 35,
+          label: () => copy('panel'),
+          locale: NS,
+        }, PanelIcon))
+
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main',
+          key: PANEL_ID,
+          locale: NS,
+          inject: () => ({
+            manager,
+            remote,
+            localeId: activeLocale(),
+          }),
+        }, PluginUpdatesPage))
+      },
+    }
+  },
+})

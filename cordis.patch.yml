@@ -1,0 +1,3 @@
+- insert:
+    - id: plugin-updater
+      name: '@local/dsh-plugin-updater'
