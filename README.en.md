@@ -23,7 +23,7 @@ After installing, open the page from the **Plugin updates** icon in the left sid
 ## Features
 
 - **Update all in one click**: the primary button checks every plugin that has not been checked yet, then folds every newer version into a single confirmation listing each plugin and its target version. One more click updates them in sequence. Progress and the final result (updated, failed, restart needed) are summarized in one line at the top of the page.
-- **Git installs (public GitHub repositories)**: a GitHub plugin pinned to a specific commit has its release tags read too, and newer versions join the list.
+- **GitHub installs**: a plugin installed from GitHub at a fixed version has its release tags read too, and newer versions join the list.
 - **Per-plugin control**: each row can be checked on its own and updated to a specific version.
 - **Visible status**: up to date, update available, checking, check failed, and not updatable each have their own marker.
 - **Automatic refresh**: the list re-reads itself when plugins are installed, removed, enabled, or disabled.
@@ -38,8 +38,8 @@ Several plugin updaters exist (for example `dsh-update-checker`, which only chec
 
 ## Usage and limitations
 
-- Only plugins installed from an **npm registry** have published versions to check; in addition, a **public GitHub repository pinned to a specific commit** has its release tags read. Git installs and local directory installs have no queryable version list and are marked "not updatable".
-- **Two extra limits for Git installs**: the install must be pinned to a full 40-character commit (a tag-only install does not qualify), and only public repositories on `github.com` are supported — no token is sent, so private ones are skipped.
+- Plugins installed from the **plugin market (npm)** can be checked for newer versions; a plugin installed from **GitHub at a fixed version** has its release tags read too. A plugin installed from a local folder has no published version to compare against, and the row says so.
+- **Two extra limits for GitHub installs**: the install must name a fixed version (following a branch or tag alone does not qualify), and only public repositories on `github.com` are supported — no credentials are sent, so private ones are skipped.
 - GitHub checks use the anonymous API, limited to 60 requests per hour; exceeding it shows a retry-later hint.
 - Plugins shipped with DSH update together with DSH and are not checked here.
 - An update removes and reinstalls the plugin. A plugin that is already running may need a **DSH restart** before the new code takes effect; the page says so.

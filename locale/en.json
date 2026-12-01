@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin updates",
-    "description": "Open Plugin updates from the sidebar and press Update all to check every installed third-party plugin, review the packages with newer versions together, and update them in sequence from one click; individual rows can still be checked and updated to a chosen version. Both the version check and the installation go through DSH's own plugin manager: only versions newer than the installed one are offered, a failed installation restores the previous version, and plugins that need a DSH restart say so explicitly."
+    "description": "Open Plugin updates from the sidebar. Update all checks every installed third-party plugin, gathers the ones with newer versions into a single confirmation, and updates them in turn; individual rows can be checked and updated on their own, optionally to a chosen version. Checks cover plugins installed from the plugin market (npm) and GitHub plugins installed at a fixed version. A failed update restores the previous version, and plugins that need a DSH restart say so."
   }
 }
