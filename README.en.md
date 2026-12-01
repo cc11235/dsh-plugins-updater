@@ -9,7 +9,7 @@ An update panel for DeepSeek Harness (DSH): check and update every installed thi
 From npm:
 
 ```bash
-dsh plugin add dsh-plugin-update
+dsh plugin add dsh-plugins-updater
 ```
 
 From a local directory:

@@ -9,7 +9,7 @@
 从 npm 安装：
 
 ```bash
-dsh plugin add dsh-plugin-update
+dsh plugin add dsh-plugins-updater
 ```
 
 从本地目录安装：

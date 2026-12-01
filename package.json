@@ -1,5 +1,5 @@
 {
-  "name": "dsh-plugin-update",
+  "name": "dsh-plugins-updater",
   "version": "1.0.0",
   "description": "Check installed DSH plugins for newer published versions and update them all from one click.",
   "type": "module",
