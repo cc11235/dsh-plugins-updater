@@ -922,7 +922,16 @@ window.__ModuleLoader__.load({
           return { ok: false, tone: 'error', text: `${t('updateLost')} ${String(error?.message ?? error)}` }
         }
         if (!aliveRef.current) return { ok: false, tone: 'error', text: t('updateLost') }
-        if (answer?.ok !== true) return { ok: false, tone: 'error', text: t('updateLost') }
+        // The Host answered with an error rather than losing the call; report
+        // what it said instead of claiming no answer arrived.
+        if (answer?.ok !== true) {
+          const reason = answer?.error?.message
+          return {
+            ok: false,
+            tone: 'error',
+            text: typeof reason === 'string' && reason.length > 0 ? t('updateFailed', { reason }) : t('updateLost'),
+          }
+        }
         const result = answer.value
         const change = result.result ?? {}
         if (change.application === 'failed') {
