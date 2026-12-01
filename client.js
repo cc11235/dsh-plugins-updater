@@ -796,6 +796,9 @@ window.__ModuleLoader__.load({
       // the render its callback was created in.
       const checksRef = useRef({})
       checksRef.current = checks
+      // A read that returns after a newer read started carries older state;
+      // the sequence lets it drop itself instead of overwriting the newer list.
+      const readSeq = useRef(0)
 
       useEffect(() => {
         aliveRef.current = true
@@ -812,16 +815,18 @@ window.__ModuleLoader__.load({
           setListState({ phase: 'failed', reason: 'remote-unavailable' })
           return
         }
-        setListState(current => (current.phase === 'ready' ? current : { phase: 'loading', reason: undefined }))
+        const seq = ++readSeq.current
+        const isCurrent = () => aliveRef.current && seq === readSeq.current
+        setListState(previous => (previous.phase === 'ready' ? previous : { phase: 'loading', reason: undefined }))
         let answer
         try {
           answer = await manager.listBundles()
         } catch (error) {
-          if (!aliveRef.current) return
+          if (!isCurrent()) return
           setListState({ phase: 'failed', reason: String(error?.message ?? error) })
           return
         }
-        if (!aliveRef.current) return
+        if (!isCurrent()) return
         if (answer?.ok !== true) {
           setListState({ phase: 'failed', reason: answer?.error?.message ?? 'unknown' })
           return
