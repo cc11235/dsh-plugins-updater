@@ -11,11 +11,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/REPLACE_WITH_GITHUB_USER/dsh-plugin-updater.git"
+    "url": "git+https://github.com/cc11235/dsh_plugin_update.git"
   },
-  "homepage": "https://github.com/REPLACE_WITH_GITHUB_USER/dsh-plugin-updater#readme",
+  "homepage": "https://github.com/cc11235/dsh_plugin_update#readme",
   "bugs": {
-    "url": "https://github.com/REPLACE_WITH_GITHUB_USER/dsh-plugin-updater/issues"
+    "url": "https://github.com/cc11235/dsh_plugin_update/issues"
   },
   "keywords": [
     "deepseek-harness",
