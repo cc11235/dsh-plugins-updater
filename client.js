@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react')
     const h = React.createElement
-    const { useEffect, useMemo, useState, useCallback, useRef } = React
+    const { useEffect, useMemo, useState, useCallback, useRef, useSyncExternalStore } = React
 
     const NS = 'pluginUpdater'
     const PANEL_ID = 'plugin-updater'
@@ -40,6 +40,8 @@ window.__ModuleLoader__.load({
       statusChecking: '检查中',
       statusError: '检查失败',
       statusNotUpdatable: '不可更新',
+      statusBlocked: '有更新但不可安装',
+      recheck: '重新检查',
       update: '更新',
       updating: '正在更新…',
       confirmUpdate: '将“{name}”从 {from} 更新到 {to}。更新期间插件会先卸载再重新安装，完成后可能需要重启 DSH。',
@@ -97,6 +99,8 @@ window.__ModuleLoader__.load({
       statusChecking: 'Checking',
       statusError: 'Check failed',
       statusNotUpdatable: 'Not updatable',
+      statusBlocked: 'Update not installable',
+      recheck: 'Check again',
       update: 'Update',
       updating: 'Updating…',
       confirmUpdate: 'Update “{name}” from {from} to {to}. The plugin is removed and reinstalled during the update; DSH may need a restart afterwards.',
@@ -136,8 +140,20 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function translate(key, params) {
-      return fill(zh[key] ?? en[key] ?? key, params)
+    /**
+     * A request id for one installation.
+     *
+     * `crypto.randomUUID` exists only in a secure context. A plain-HTTP page
+     * served to a LAN address does not have one, and calling it there throws
+     * before the update starts; the fallback keeps the update working and only
+     * makes the id less random, which is all this id needs to be.
+     */
+    function requestId() {
+      const crypto = globalThis.crypto
+      if (crypto !== undefined && typeof crypto.randomUUID === 'function') {
+        try { return crypto.randomUUID() } catch { /* fall through to the fallback */ }
+      }
+      return `pu-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
     }
 
     /* ----------------------------------------------------------------- style */
@@ -328,6 +344,16 @@ window.__ModuleLoader__.load({
 .dsh-pu-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
 .dsh-pu-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.dsh-pu-status { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.dsh-pu-reason {
+  max-width: 100%;
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--dsw-alias-state-error-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .dsh-pu-message {
   display: flex;
@@ -441,7 +467,9 @@ window.__ModuleLoader__.load({
 
     /* ------------------------------------------------------------ presentation */
 
-    const NETWORK_PROBLEMS = new Set(['network', 'unknown'])
+    // Only a Host that says "network" failed on the network; an unknown
+    // problem must not be reported as a proxy misconfiguration.
+    const NETWORK_PROBLEMS = new Set(['network'])
 
     const STATUS_COPY = {
       unknown: ['statusUnknown', 'normal'],
@@ -450,7 +478,33 @@ window.__ModuleLoader__.load({
       checking: ['statusChecking', 'normal'],
       error: ['statusError', 'error'],
       notUpdatable: ['statusNotUpdatable', 'normal'],
+      blocked: ['statusBlocked', 'warn'],
       updating: ['updating', 'normal'],
+    }
+
+    /**
+     * Whether the Host can install a listed version in place of the installed
+     * one, mirroring the Plugins page: it must declare a bundle and accept the
+     * running DSH version. `bundle` is treated as satisfied when the Host omits
+     * it, so a Host that stops sending the flag does not hide every update.
+     */
+    function installable(version) {
+      return version.bundle !== false && version.incompatible === undefined
+    }
+
+    /**
+     * The version an update would install, chosen exactly as the Plugins page
+     * chooses it: the newest listed version that is installable, not
+     * deprecated, and not a prerelease. Taking `versions[0]` instead would
+     * offer a prerelease, a deprecated release, or a build this DSH refuses,
+     * and the update would then fail after the user confirmed it.
+     */
+    function updateCandidate(list) {
+      if (list === undefined || list === null || list.status !== 'listed') return undefined
+      const versions = Array.isArray(list.versions) ? list.versions : []
+      return versions.find(version => version !== null && typeof version === 'object'
+        && typeof version.version === 'string'
+        && installable(version) && version.deprecated === undefined && !version.prerelease)
     }
 
     /**
@@ -494,11 +548,40 @@ window.__ModuleLoader__.load({
       if (check.phase === 'checking') return { kind: 'checking' }
       const list = check.list
       if (list === undefined || list.status !== 'listed') {
-        return { kind: 'error', problem: list === undefined ? 'unknown' : list.problem }
+        return { kind: 'error', problem: list === undefined ? 'unknown' : list.problem, reason: list?.reason }
       }
-      const newest = Array.isArray(list.versions) ? list.versions[0] : undefined
-      if (newest === undefined) return { kind: 'latest' }
-      return { kind: 'outdated', target: newest, registry: list.registry }
+      const target = updateCandidate(list)
+      if (target !== undefined) return { kind: 'outdated', target, registry: list.registry }
+      // Newer versions exist, but none is installable here (prerelease only,
+      // deprecated, or refused by this DSH). Say so instead of "up to date".
+      const newer = Array.isArray(list.versions) ? list.versions.length : 0
+      return newer > 0 ? { kind: 'blocked', list } : { kind: 'latest' }
+    }
+
+    /**
+     * Drop check answers that no longer describe a listed package.
+     *
+     * A check answers for the version it read at the time. When a package's
+     * installed version changes elsewhere — the Plugins page, another browser,
+     * or the CLI — that answer is about a version that is no longer installed,
+     * so keeping it would offer an update the Host then refuses.
+     * @param current - the per-package check records.
+     * @param rows - the freshly listed bundles.
+     * @returns the same object when nothing is stale, so React can skip a render.
+     */
+    function pruneChecks(current, rows) {
+      const byName = new Map(rows.map(row => [row.name, row]))
+      let changed = false
+      const next = {}
+      for (const [name, record] of Object.entries(current)) {
+        const bundle = byName.get(name)
+        const installed = record?.list?.installed
+        const stale = bundle === undefined
+          || (record.phase === 'done' && typeof installed === 'string' && installed !== bundle.version)
+        if (stale) { changed = true; continue }
+        next[name] = record
+      }
+      return changed ? next : current
     }
 
     function StatusChip({ state, t }) {
@@ -523,13 +606,19 @@ window.__ModuleLoader__.load({
       }
     }
 
-    /** Read a `LocalizedText` (`string | { en, [locale] }`) in the active locale. */
+    /**
+     * Read a `LocalizedText` (`string | { en, [locale] }`) in the active locale.
+     *
+     * The fallback is English before Chinese: `LocalizedText` guarantees an
+     * `en` entry, so a user whose language neither variant covers must see the
+     * English text rather than Chinese.
+     */
     function localizedText(value, locale) {
       if (value === undefined || value === null) return undefined
       if (typeof value === 'string') return value.length > 0 ? value : undefined
       if (typeof value !== 'object') return undefined
-      const prefix = String(locale ?? 'zh').split('-')[0].toLowerCase()
-      const candidates = [locale, prefix, 'zh', 'en']
+      const prefix = String(locale ?? 'en').split('-')[0].toLowerCase()
+      const candidates = [locale, prefix, 'en', 'zh']
       for (const key of candidates) {
         if (key !== undefined && typeof value[key] === 'string' && value[key].length > 0) return value[key]
       }
@@ -554,6 +643,30 @@ window.__ModuleLoader__.load({
           if (event.key === 'Escape' && !busy) {
             event.preventDefault()
             onCancel()
+            return
+          }
+          if (event.key !== 'Tab') return
+          // The page behind the scrim is only unreachable by pointer; without
+          // this, Tab walks out of the dialog and into that page.
+          const box = boxRef.current
+          if (box === null) return
+          const focusable = box.querySelectorAll(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          )
+          if (focusable.length === 0) {
+            event.preventDefault()
+            box.focus()
+            return
+          }
+          const first = focusable[0]
+          const last = focusable[focusable.length - 1]
+          const active = doc.activeElement
+          if (event.shiftKey && (active === first || active === box)) {
+            event.preventDefault()
+            last.focus()
+          } else if (!event.shiftKey && active === last) {
+            event.preventDefault()
+            first.focus()
           }
         }
         doc?.addEventListener('keydown', onKey)
@@ -615,14 +728,53 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------- page */
 
     /**
+     * The host's active locale id, kept live through the locale service.
+     *
+     * A snapshot read once at registration time froze the language: switching
+     * languages left every plugin title and timestamp in the old one. The
+     * service publishes an immutable snapshot, so it can feed
+     * `useSyncExternalStore` directly.
+     */
+    function useLocaleId(localeService, fallback) {
+      const subscribe = useCallback((onChange) => {
+        if (localeService === undefined || typeof localeService.subscribe !== 'function') return () => {}
+        try { return localeService.subscribe(onChange) } catch { return () => {} }
+      }, [localeService])
+      const read = useCallback(() => {
+        try {
+          const active = localeService?.getSnapshot?.()?.active
+          if (typeof active === 'string' && active.length > 0) return active
+        } catch { /* fall through to the fallback */ }
+        if (typeof fallback === 'string' && fallback.length > 0) return fallback
+        // `LocalizedText` always carries English, so English is the safe default.
+        return 'en'
+      }, [localeService, fallback])
+      return useSyncExternalStore(subscribe, read, read)
+    }
+
+    /**
      * The update page. `manager` is the Host's `pluginManager` Remote namespace
-     * injected by `apply`, and `t` is bound by the host locale service from the
-     * `locale` option of the registration.
+     * injected by `apply`; `t` prefers the host binding from the registration's
+     * `locale` option and falls back to this plugin's own dictionaries.
      */
     function PluginUpdatesPage(props) {
-      const t = typeof props.t === 'function' ? props.t : translate
+      const localeId = useLocaleId(props.localeService, props.localeId)
+      const t = useMemo(() => {
+        const host = typeof props.t === 'function' ? props.t : undefined
+        return (key, params) => {
+          if (host !== undefined) {
+            try {
+              const text = host(key, params)
+              if (typeof text === 'string' && text !== key) return text
+            } catch { /* fall through to the local dictionaries */ }
+          }
+          // The host answers with the key itself when the active language has
+          // no entry; fall back to our dictionaries rather than showing a key.
+          const dict = String(localeId).toLowerCase().startsWith('zh') ? zh : en
+          return fill(dict[key] ?? en[key] ?? zh[key] ?? key, params)
+        }
+      }, [props.t, localeId])
       const manager = props.manager
-      const localeId = props.localeId
 
       const [bundles, setBundles] = useState([])
       const [listState, setListState] = useState({ phase: 'loading', reason: undefined })
@@ -678,29 +830,40 @@ window.__ModuleLoader__.load({
           .filter(bundle => bundle.installed === true && bundle.official !== true)
           .sort((a, b) => a.name.localeCompare(b.name))
         setBundles(rows)
+        setChecks(current => pruneChecks(current, rows))
         setListState({ phase: 'ready', reason: undefined })
       }, [manager])
 
+      /**
+       * Query one package's newer versions and record the answer.
+       *
+       * It returns the `PluginVersionList` so a caller can use the answer
+       * directly. Reading it back from state immediately after the await is not
+       * safe: React applies the `setChecks` of this call in a later task, so a
+       * caller that read the rendered value right away would see the previous
+       * render — which made a one-package batch look empty.
+       * @param name - the installed package name.
+       * @returns the Host's answer, or undefined when no manager is available.
+       */
       const checkOne = useCallback(async (name) => {
-        if (manager === undefined) return
+        if (manager === undefined) return undefined
         setChecks(current => ({ ...current, [name]: { phase: 'checking', list: current[name]?.list } }))
         let answer
         try {
           answer = await manager.listVersions(name, {})
         } catch (error) {
-          if (!aliveRef.current) return
-          setChecks(current => ({
-            ...current,
-            [name]: { phase: 'done', list: { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) } },
-          }))
-          return
+          const list = { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) }
+          if (aliveRef.current) setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
+          return list
         }
-        if (!aliveRef.current) return
         const list = answer?.ok === true
           ? answer.value
           : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
-        setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
-        setCheckedAt(Date.now())
+        if (aliveRef.current) {
+          setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
+          setCheckedAt(Date.now())
+        }
+        return list
       }, [manager])
 
       const checkAll = useCallback(async () => {
@@ -738,7 +901,7 @@ window.__ModuleLoader__.load({
        * @returns `{ tone, text }` for the notice, or `{ ok: true }` when the
        *   caller collects the outcomes itself.
        */
-      const updateOne = useCallback(async (target, options) => {
+      const updateOne = useCallback(async (target) => {
         if (manager === undefined) return { ok: false, tone: 'error', text: t('updateLost') }
         setUpdatingName(target.name)
         let answer
@@ -749,10 +912,11 @@ window.__ModuleLoader__.load({
             // the update to a registry literal, while an absent option falls
             // back to the registry the package was installed from.
             ...target.registry === undefined || target.registry === null ? {} : { registry: target.registry },
-            requestId: globalThis.crypto.randomUUID(),
+            requestId: requestId(),
           })
         } catch (error) {
-          if (!aliveRef.current) return { ok: false, tone: 'error', text: `${t('updateLost')} ${String(error?.message ?? error)}` }
+          // A lost answer is not a failed update: the Host may still be
+          // installing, so the copy must not claim the update did not happen.
           return { ok: false, tone: 'error', text: `${t('updateLost')} ${String(error?.message ?? error)}` }
         }
         if (!aliveRef.current) return { ok: false, tone: 'error', text: t('updateLost') }
@@ -826,8 +990,11 @@ window.__ModuleLoader__.load({
         if (!aliveRef.current) return
         setUpdatingName(null)
         const parts = []
-        if (updated.length > 0) parts.push(t('bulkUpdated', { count: String(updated.length), names: updated.join('、') }))
-        if (failed.length > 0) parts.push(t('bulkFailed', { count: String(failed.length), names: failed.join('、') }))
+        // Join package names in the active language's list punctuation; an
+        // English reader should not meet a Chinese enumeration comma.
+        const separator = String(localeId).toLowerCase().startsWith('zh') ? '、' : ', '
+        if (updated.length > 0) parts.push(t('bulkUpdated', { count: String(updated.length), names: updated.join(separator) }))
+        if (failed.length > 0) parts.push(t('bulkFailed', { count: String(failed.length), names: failed.join(separator) }))
         if (restarts.length > 0) parts.push(t('bulkRestart', { count: String(restarts.length) }))
         setNotice({
           tone: failed.length > 0 ? 'error' : restarts.length > 0 ? 'warn' : 'ok',
@@ -840,7 +1007,7 @@ window.__ModuleLoader__.load({
           // eslint-disable-next-line no-await-in-loop -- keep registry lookups sequential
           await checkOne(name)
         }
-      }, [updateOne, readBundles, checkOne, t])
+      }, [updateOne, readBundles, checkOne, t, localeId])
 
       /**
        * The one-click path: check every registry package that has not been
@@ -850,12 +1017,15 @@ window.__ModuleLoader__.load({
         if (busyRef.current) return
         busyRef.current = true
         setNotice(null)
+        // Answers collected in this run, so the batch never depends on when
+        // React publishes the state this loop sets.
+        const lists = new Map()
         try {
           for (const bundle of updatable) {
-            const check = checksRef.current[bundle.name]
-            if (check?.phase === 'done') continue
             if (!aliveRef.current) return
-            await checkOne(bundle.name)
+            const known = checksRef.current[bundle.name]
+            if (known?.phase === 'done') { lists.set(bundle.name, known.list); continue }
+            lists.set(bundle.name, await checkOne(bundle.name))
           }
         } finally {
           busyRef.current = false
@@ -863,15 +1033,14 @@ window.__ModuleLoader__.load({
         if (!aliveRef.current) return
         const targets = []
         for (const bundle of updatable) {
-          const check = checksRef.current[bundle.name]
-          if (check?.phase !== 'done' || check.list?.status !== 'listed') continue
-          const newest = Array.isArray(check.list.versions) ? check.list.versions[0] : undefined
-          if (newest === undefined) continue
+          const list = lists.get(bundle.name)
+          const candidate = updateCandidate(list)
+          if (candidate === undefined) continue
           targets.push({
             name: bundle.name,
             from: bundle.version,
-            to: newest.version,
-            registry: check.list.registry,
+            to: candidate.version,
+            registry: list.registry,
           })
         }
         if (targets.length === 0) {
@@ -884,10 +1053,7 @@ window.__ModuleLoader__.load({
 
       const updateCount = useMemo(() => updatable.filter((bundle) => {
         const check = checks[bundle.name]
-        return check?.phase === 'done'
-          && check.list?.status === 'listed'
-          && Array.isArray(check.list.versions)
-          && check.list.versions.length > 0
+        return check?.phase === 'done' && updateCandidate(check.list) !== undefined
       }).length, [updatable, checks])
 
       const checking = updatable.some(bundle => checks[bundle.name]?.phase === 'checking')
@@ -910,7 +1076,13 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-pu-ver dsh-pu-cell-version', role: 'cell' }, bundle.version ?? '—'),
         h('div', { className: 'dsh-pu-ver', role: 'cell', 'data-latest': target !== undefined ? 'true' : 'false' },
           target === undefined ? '—' : target.version),
-        h('div', { role: 'cell' }, h(StatusChip, { state, t })),
+        h('div', { role: 'cell', className: 'dsh-pu-status' },
+          h(StatusChip, { state, t }),
+          // A failed check used to render only "check failed"; the Host names
+          // the cause, so show it instead of discarding it.
+          state.kind === 'error'
+            ? h('span', { className: 'dsh-pu-reason', title: state.reason ?? '' }, errorText(state.problem, t))
+            : null),
         h('div', { className: 'dsh-pu-actions', role: 'cell' },
           h('button', {
             type: 'button',
@@ -918,7 +1090,7 @@ window.__ModuleLoader__.load({
             'data-size': 'sm',
             disabled: checking || updatingName !== null || check?.phase === 'checking',
             onClick: () => { void checkOne(bundle.name) },
-          }, check === undefined ? t('checkAll') : t('retry')),
+          }, check === undefined ? t('checkAll') : t('recheck')),
           h('button', {
             type: 'button',
             className: 'dsh-pu-btn',
@@ -967,7 +1139,9 @@ window.__ModuleLoader__.load({
 
       const summary = h('div', { className: 'dsh-pu-summary' },
         h('div', { className: 'dsh-pu-metric' },
-          h('strong', null, String(updatable.length)),
+          // Every listed third-party bundle, including the local and Git
+          // installs that cannot be checked — the label says "installed".
+          h('strong', null, String(bundles.length)),
           h('span', null, t('totalBundles'))),
         h('div', { className: 'dsh-pu-metric', 'data-tone': updateCount > 0 ? 'warn' : 'normal' },
           h('strong', null, String(updateCount)),
@@ -1070,14 +1244,26 @@ window.__ModuleLoader__.load({
         const manager = ctx.get('remote')?.pluginManager
         const remote = ctx.get('remote')
 
-        const copy = (key, params) => translate(key, params)
+        /**
+         * Copy for the sidebar label. `label` is a thunk the host re-reads on
+         * every projection, so resolving the language here keeps the entry
+         * following a locale switch; English is the fallback for a language
+         * this plugin does not carry.
+         */
+        const copy = (key, params) => {
+          let active
+          try {
+            active = locale?.getSnapshot?.()?.active
+          } catch { /* stay with the fallback */ }
+          const dict = typeof active === 'string' && active.toLowerCase().startsWith('zh') ? zh : en
+          return fill(dict[key] ?? en[key] ?? zh[key] ?? key, params)
+        }
         const activeLocale = () => {
           try {
-            const value = locale?.getSnapshot?.()?.id ?? locale?.getLocale?.()?.id
-            return typeof value === 'string' ? value : 'zh-CN'
-          } catch {
-            return 'zh-CN'
-          }
+            const active = locale?.getSnapshot?.()?.active
+            if (typeof active === 'string' && active.length > 0) return active
+          } catch { /* stay with the fallback */ }
+          return 'en'
         }
 
         ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
@@ -1095,6 +1281,7 @@ window.__ModuleLoader__.load({
           inject: () => ({
             manager,
             remote,
+            localeService: locale,
             localeId: activeLocale(),
           }),
         }, PluginUpdatesPage))
