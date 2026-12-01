@@ -1,7 +1,6 @@
 {
-  "name": "@local/dsh-plugin-updater",
+  "name": "dsh-plugin-update",
   "version": "1.1.0",
-  "private": true,
   "description": "Check installed DSH plugins for newer published versions and update them all from one click.",
   "type": "module",
   "license": "MIT",

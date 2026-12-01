@@ -7,7 +7,7 @@
 ## 安装
 
 ```bash
-dsh plugin add @local/dsh-plugin-updater
+dsh plugin add dsh-plugin-update
 ```
 
 本地目录安装：

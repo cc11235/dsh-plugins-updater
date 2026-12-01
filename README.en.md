@@ -7,7 +7,7 @@ An update panel for DeepSeek Harness (DSH): check and update every installed thi
 ## Install
 
 ```bash
-dsh plugin add @local/dsh-plugin-updater
+dsh plugin add dsh-plugin-update
 ```
 
 From a local directory:

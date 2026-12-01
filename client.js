@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-plugin-updater',
+  id: 'dsh-plugin-update',
   factory(require) {
     const React = require('react')
     const h = React.createElement
