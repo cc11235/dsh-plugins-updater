@@ -64,6 +64,7 @@ window.__ModuleLoader__.load({
       bulkUpdated: '已更新 {count} 个：{names}',
       bulkFailed: '{count} 个更新失败：{names}',
       bulkRestart: '其中 {count} 个需要重启 DSH 才生效。',
+      bulkCancelled: '{count} 个已取消。',
       bulkNothing: '所有插件都已是最新版本，无需更新。',
       errorNetwork: '无法连接注册表，请检查网络或代理设置。',
       errorNotFound: '注册表上没有找到这个包。',
@@ -123,6 +124,7 @@ window.__ModuleLoader__.load({
       bulkUpdated: 'Updated {count}: {names}',
       bulkFailed: '{count} failed: {names}',
       bulkRestart: '{count} of them need a DSH restart to take effect.',
+      bulkCancelled: '{count} cancelled.',
       bulkNothing: 'All plugins are already up to date.',
       errorNetwork: 'Could not reach the registry. Check the network or proxy settings.',
       errorNotFound: 'The registry does not have this package.',
@@ -930,7 +932,7 @@ window.__ModuleLoader__.load({
           const reason = change.error?.diagnostic ?? change.error?.code ?? ''
           return { ok: false, tone: 'error', text: t('updateFailed', { reason }) + restored }
         }
-        if (change.application === 'cancelled') return { ok: false, tone: 'warn', text: t('updateCancelled') }
+        if (change.application === 'cancelled') return { ok: false, cancelled: true, tone: 'warn', text: t('updateCancelled') }
         if (change.application === 'restart-required') {
           return { ok: true, tone: 'warn', text: t('updateRestart', { name: target.name, version: result.to }) }
         }
@@ -966,13 +968,17 @@ window.__ModuleLoader__.load({
         setNotice(null)
         const updated = []
         const failed = []
+        const cancelled = []
         const restarts = []
         for (const target of targets) {
           if (!aliveRef.current) return
           // eslint-disable-next-line no-await-in-loop -- one reinstallation at a time
           const outcome = await updateOne(target)
           if (!aliveRef.current) return
-          if (!outcome.ok) failed.push(target.name)
+          // A cancellation is neither an update nor a failure; counting it as
+          // failed would make the summary claim a failure that did not happen.
+          if (outcome.cancelled === true) cancelled.push(target.name)
+          else if (!outcome.ok) failed.push(target.name)
           else {
             updated.push(target.name)
             if (outcome.tone === 'warn') restarts.push(target.name)
@@ -981,7 +987,7 @@ window.__ModuleLoader__.load({
           setNotice({
             tone: failed.length > 0 ? 'warn' : 'ok',
             text: t('bulkProgress', {
-              done: String(updated.length + failed.length),
+              done: String(updated.length + failed.length + cancelled.length),
               total: String(targets.length),
               name: target.name,
             }),
@@ -996,8 +1002,9 @@ window.__ModuleLoader__.load({
         if (updated.length > 0) parts.push(t('bulkUpdated', { count: String(updated.length), names: updated.join(separator) }))
         if (failed.length > 0) parts.push(t('bulkFailed', { count: String(failed.length), names: failed.join(separator) }))
         if (restarts.length > 0) parts.push(t('bulkRestart', { count: String(restarts.length) }))
+        if (cancelled.length > 0) parts.push(t('bulkCancelled', { count: String(cancelled.length) }))
         setNotice({
-          tone: failed.length > 0 ? 'error' : restarts.length > 0 ? 'warn' : 'ok',
+          tone: failed.length > 0 ? 'error' : restarts.length > 0 || cancelled.length > 0 ? 'warn' : 'ok',
           text: parts.join(' ') || t('bulkNothing'),
         })
         await readBundles()
