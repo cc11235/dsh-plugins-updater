@@ -6,6 +6,8 @@ An update panel for DeepSeek Harness (DSH): check and update every installed thi
 
 ## Install
 
+From npm:
+
 ```bash
 dsh plugin add dsh-plugin-update
 ```
@@ -18,32 +20,34 @@ dsh plugin add /path/to/UpdatePlugin
 
 In DSH Desktop you can also use **Plugins → Add plugin** and pick the local directory.
 
-After installing, open the page from the **Plugin updates** icon in the left sidebar.
+After installing, click the **Plugin updates** icon in the left sidebar to open the page.
 
 ## Features
 
-- **Update all in one click**: the primary button checks every plugin that has not been checked yet, then folds every newer version into a single confirmation listing each plugin and its target version. One more click updates them in sequence. Progress and the final result (updated, failed, restart needed) are summarized in one line at the top of the page.
-- **GitHub installs**: a plugin installed from GitHub at a fixed version has its release tags read too, and newer versions join the list.
-- **Per-plugin control**: each row can be checked on its own and updated to a specific version.
-- **Visible status**: up to date, update available, checking, check failed, and not updatable each have their own marker.
-- **Automatic refresh**: the list re-reads itself when plugins are installed, removed, enabled, or disabled.
+- **Update all in one click**: the primary button checks the plugins that have not been checked yet, folds every newer version into one confirmation that lists each target version, and updates them in sequence. Progress and the outcome (updated, failed, cancelled, restart needed) are summarized at the top of the page.
+- **Per-plugin control**: each row can be checked on its own, and a single plugin can be updated by itself.
+- **Install source is recognised**: plugins from the plugin market, from GitHub at a fixed version, and from a local folder are handled separately, and the page states whether each can be checked and why.
+- **Clear status**: up to date, update available, checking, check failed, a newer version that cannot be installed now, and not updatable each have their own marker; a failed check shows its reason.
+- **Automatic refresh**: the list re-reads itself when plugins are installed, removed, enabled or disabled, and after the connection recovers.
 
 ## How it differs from similar plugins
 
-Several plugin updaters exist (for example `dsh-update-checker`, which only checks and never installs). This one focuses on:
-
-- **Batch as the main path**: check once, confirm the whole set, run them in order — solving the "click through a dozen plugins" problem by default.
-- **No registry access of its own**: version checks and installations are delegated entirely to DSH's built-in plugin manager. It neither duplicates that logic nor edits the profile directly.
-- **Correctly degrades for local and Git installs**: plugins installed from a `link:` directory or a `git+` URL are never mistaken for updatable.
+- **Batch is the main path**: check once, confirm once, run in order — solving the "click through a dozen plugins" problem.
+- **Conclusions follow the install source**: rather than checking whatever happens to be reachable, the market path uses DSH's own version query, a GitHub install at a fixed version reads the repository's release tags, and a local folder is reported as not checkable, with the reason.
+- **No direct profile edits**: installation and removal both go through DSH's own plugin manager.
 
 ## Usage and limitations
 
-- Plugins installed from the **plugin market (npm)** can be checked for newer versions; a plugin installed from **GitHub at a fixed version** has its release tags read too. A plugin installed from a local folder has no published version to compare against, and the row says so.
-- **Two extra limits for GitHub installs**: the install must name a fixed version (following a branch or tag alone does not qualify), and only public repositories on `github.com` are supported — no credentials are sent, so private ones are skipped.
-- GitHub checks use the anonymous API, limited to 60 requests per hour; exceeding it shows a retry-later hint.
+- Plugins installed from the **plugin market (npm)** can be checked for newer versions.
+- A plugin installed from **GitHub at a fixed version** has the repository's release tags read. Following a branch or a tag alone does not qualify: the install must name a fixed version.
+- Only public repositories on `github.com` are supported; no credentials are sent, so private repositories are skipped.
+- GitHub queries use the anonymous API, limited to 60 requests per hour; exceeding it shows a retry-later hint.
+- A plugin installed from a local folder has no version record to compare against; the row is marked "not updatable" and says why.
 - Plugins shipped with DSH update together with DSH and are not checked here.
-- An update removes and reinstalls the plugin. A plugin that is already running may need a **DSH restart** before the new code takes effect; the page says so.
-- Batch updates run **one package at a time**. A plugin that needs a restart does not stop the rest, and the outcomes are summarized together.
+- An update removes the plugin and installs it again. If the plugin is running, the new code may need a **DSH restart**; the page says so.
+- Batch updates run **one plugin at a time**; a plugin that needs a restart does not stop the rest, and the outcomes are summarized together.
+- **A batch update cannot be cancelled midway**; the plugin already being updated runs to completion.
+- **Updating this plugin itself** briefly closes the page (the package is removed and reinstalled); it recovers afterwards.
 - Disabling this plugin only removes the page; it never changes any installed plugin.
 
 ## Compatibility
@@ -53,18 +57,18 @@ Several plugin updaters exist (for example `dsh-update-checker`, which only chec
 
 ## Development
 
-```bash
-node --check client.js
-node --check index.js
-```
-
-Changes take effect through DSH's HMR without reloading the page:
+Once installed as a link, edits to `client.js` take effect through DSH's HMR without reloading the page:
 
 ```bash
 dsh plugin add /path/to/UpdatePlugin
 ```
 
-After editing `client.js`, the browser swaps in the new version automatically (DSH stat-polls the artifact every 500 ms).
+DSH stat-polls the plugin artifact every 500 ms, so the browser swaps in the new version automatically. Syntax check:
+
+```bash
+node --check client.js
+node --check index.js
+```
 
 ## License
 
