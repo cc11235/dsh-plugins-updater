@@ -1201,6 +1201,11 @@ window.__ModuleLoader__.load({
               onClick: () => { setNotice(null) },
             }, t('close'))),
           content,
+          // Every installed plugin may be a local or Git install, which leaves
+          // the table full of "not updatable" with no reason on screen.
+          listState.phase === 'ready' && bundles.length > 0 && updatable.length === 0
+            ? h('p', { className: 'dsh-pu-stamp' }, t('emptyHint'))
+            : null,
           h('p', { className: 'dsh-pu-stamp' }, t('rebootNote'))),
         h(ConfirmDialog, {
           open: subject !== null || batch !== null,
