@@ -72,6 +72,11 @@ window.__ModuleLoader__.load({
       errorGeneric: '检查失败',
       hintGitHost: '仅支持 GitHub 公开仓库的自动检查。',
       hintGitUnpinned: '该 Git 安装没有钉住具体 commit，无法在此更新；请用命令行重装为 commit 形式。',
+      hintNoSource: '来源信息缺失，无法判断能否更新。',
+      hintLocalInstall: '本地目录安装（link:），没有可查询的版本来源；请手动更新，或改用注册表 / Git 安装。',
+      hintGitUnparsed: '来源不是可解析的 Git 地址，无法检查更新。',
+      hintManaged: '该插件承载插件管理能力，无法卸载或替换。',
+      hintUnresolved: '来源无法解析为可更新的安装方式。',
       errorGitLimit: 'GitHub 匿名请求已达上限（每小时 60 次），请稍后再试。',
       errorVersion: '已安装版本不是标准语义化版本，无法比较。',
       rebootNote: '更新会替换磁盘上的插件文件。正在运行的插件可能需要重启 DSH 后才切换到新版本。',
@@ -136,6 +141,11 @@ window.__ModuleLoader__.load({
       errorGeneric: 'Check failed',
       hintGitHost: 'Automatic checks cover public GitHub repositories only.',
       hintGitUnpinned: 'This Git install is not pinned to a commit, so it cannot be updated here; reinstall it from a commit spec instead.',
+      hintNoSource: 'The install source is missing, so updates cannot be determined.',
+      hintLocalInstall: 'Installed from a local directory (link:), which has no version source to query; update it manually, or install it from a registry or Git instead.',
+      hintGitUnparsed: 'The source is not a parseable Git address, so updates cannot be checked.',
+      hintManaged: 'This plugin carries plugin management and cannot be removed or replaced.',
+      hintUnresolved: 'The source does not resolve to an updatable install.',
       errorGitLimit: 'GitHub anonymous requests are exhausted (60 per hour); try again later.',
       errorVersion: 'The installed version is not a semantic version, so versions cannot be compared.',
       rebootNote: 'An update replaces the plugin files on disk. A plugin that is already running may only switch to the new version after DSH restarts.',
@@ -294,7 +304,7 @@ window.__ModuleLoader__.load({
 .dsh-pu-thead,
 .dsh-pu-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 110px 132px 172px;
+  grid-template-columns: minmax(0, 1fr) 110px 110px 190px 178px;
   align-items: center;
   gap: 12px;
   padding: 0 16px;
@@ -363,11 +373,14 @@ window.__ModuleLoader__.load({
   max-width: 100%;
   font-size: 11px;
   line-height: 15px;
-  color: var(--dsw-alias-state-error-primary);
+  /* A "not updatable" hint is normal, not a failure; only a failed check is
+     drawn in the error colour. */
+  color: var(--dsw-alias-label-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.dsh-pu-reason[data-tone='error'] { color: var(--dsw-alias-state-error-primary); }
 
 .dsh-pu-message {
   display: flex;
@@ -641,13 +654,30 @@ window.__ModuleLoader__.load({
     }
 
     /** Why a bundle cannot be checked here, for the rows that show a reason. */
+    /**
+     * Why a bundle cannot be checked here, for the rows that show a reason.
+     *
+     * Every bundle that reaches a "not updatable" row gets an explanation:
+     * a bare badge leaves the reader unable to tell a normal local install
+     * from a broken one. The Git checks read the source directly rather than
+     * `updateKind`, which already answers `undefined` for an unpinned install.
+     */
     function notUpdatableReason(bundle, t) {
-      if (updateKind(bundle) !== 'git') return undefined
-      const info = gitInstall(bundle.source)
-      if (info === undefined) return undefined
-      if (info.host !== 'github.com') return t('hintGitHost')
-      if (info.commit === undefined || !FULL_COMMIT.test(info.commit)) return t('hintGitUnpinned')
-      return undefined
+      const source = typeof bundle.source === 'string' ? bundle.source : ''
+      if (source.length === 0) return t('hintNoSource')
+      if (/^(?:link:|file:|portal:)/i.test(source)) return t('hintLocalInstall')
+      const info = gitInstall(source)
+      if (info !== undefined) {
+        if (info.host !== 'github.com') return t('hintGitHost')
+        if (info.commit === undefined || !FULL_COMMIT.test(info.commit)) return t('hintGitUnpinned')
+        // A pinned GitHub copy is checkable, so this row should not exist.
+        return t('hintUnresolved')
+      }
+      const gitLike = /^(?:git\+|git:|github:|gitlab:|bitbucket:|gist:|ssh:)/i.test(source)
+        || /^[^@/]+@[^:/]+:/i.test(source)
+      if (gitLike) return t('hintGitUnparsed')
+      if (bundle.readOnlyReason !== undefined) return t('hintManaged')
+      return t('hintUnresolved')
     }
 
     /**
@@ -750,9 +780,15 @@ window.__ModuleLoader__.load({
       return changed ? next : current
     }
 
-    function StatusChip({ state, t }) {
+    function StatusChip({ state, t, title }) {
       const copy = STATUS_COPY[state.kind] ?? STATUS_COPY.unknown
-      return h('span', { className: 'dsh-pu-chip', 'data-tone': copy[1] },
+      // The same explanation the row prints is offered on the badge itself, so
+      // a hover answers "why" without hunting for the truncated line below.
+      return h('span', {
+        className: 'dsh-pu-chip',
+        'data-tone': copy[1],
+        title: typeof title === 'string' && title.length > 0 ? title : undefined,
+      },
         h('span', { className: 'dsh-pu-dot', 'aria-hidden': true }),
         t(copy[0]))
     }
@@ -1293,6 +1329,9 @@ window.__ModuleLoader__.load({
         const note = state.kind === 'error'
           ? errorText(state.problem, t, check?.list?.gitReason)
           : state.kind === 'notUpdatable' ? notUpdatableReason(bundle, t) : undefined
+        // The Host's own words are richer than the mapped sentence, so they win
+        // as the hover text when it sent any.
+        const tip = typeof state.reason === 'string' && state.reason.length > 0 ? state.reason : note
         return h('div', {
           className: 'dsh-pu-row',
           key: bundle.name,
@@ -1306,10 +1345,14 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-pu-ver', role: 'cell', 'data-latest': target !== undefined ? 'true' : 'false' },
           target === undefined ? '—' : target.version),
         h('div', { role: 'cell', className: 'dsh-pu-status' },
-          h(StatusChip, { state, t }),
+          h(StatusChip, { state, t, title: tip }),
           note === undefined
             ? null
-            : h('span', { className: 'dsh-pu-reason', title: state.reason ?? '' }, note)),
+            : h('span', {
+              className: 'dsh-pu-reason',
+              'data-tone': state.kind === 'error' ? 'error' : 'hint',
+              title: tip ?? '',
+            }, note)),
         h('div', { className: 'dsh-pu-actions', role: 'cell' },
           h('button', {
             type: 'button',
