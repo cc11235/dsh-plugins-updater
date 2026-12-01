@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       loadFailed: '读取插件列表失败：{reason}',
       remoteUnavailable: '无法连接 DSH 的插件管理器，请刷新页面后重试。',
       empty: '没有找到可以检查更新的已安装插件。',
-      emptyHint: '只有从 npm 注册表安装的插件可以检查新版本；DSH 自带插件随 DSH 一起更新。',
+      emptyHint: '从 npm 注册表安装的插件可检查新版本；钉住 commit 的 GitHub 公开仓库插件也会检查其版本标签。DSH 自带插件随 DSH 一起更新。',
       colName: '插件',
       colVersion: '当前版本',
       colLatest: '最新版本',
@@ -70,6 +70,10 @@ window.__ModuleLoader__.load({
       errorNotFound: '注册表上没有找到这个包。',
       errorNotUpdatable: '这个插件不是从 npm 注册表安装的，无法检查新版本。',
       errorGeneric: '检查失败',
+      hintGitHost: '仅支持 GitHub 公开仓库的自动检查。',
+      hintGitUnpinned: '该 Git 安装没有钉住具体 commit，无法在此更新；请用命令行重装为 commit 形式。',
+      errorGitLimit: 'GitHub 匿名请求已达上限（每小时 60 次），请稍后再试。',
+      errorVersion: '已安装版本不是标准语义化版本，无法比较。',
       rebootNote: '更新会替换磁盘上的插件文件。正在运行的插件可能需要重启 DSH 后才切换到新版本。',
     }
 
@@ -88,7 +92,7 @@ window.__ModuleLoader__.load({
       loadFailed: 'Could not read the plugin list: {reason}',
       remoteUnavailable: "Could not reach DSH's plugin manager. Reload the page and try again.",
       empty: 'No installed plugin can be checked for updates.',
-      emptyHint: 'Only plugins installed from an npm registry have published versions to check; plugins shipped with DSH update together with DSH.',
+      emptyHint: 'Plugins installed from an npm registry have published versions to check; a GitHub plugin pinned to a commit also checks its release tags. Plugins shipped with DSH update together with DSH.',
       colName: 'Plugin',
       colVersion: 'Installed',
       colLatest: 'Latest',
@@ -130,6 +134,10 @@ window.__ModuleLoader__.load({
       errorNotFound: 'The registry does not have this package.',
       errorNotUpdatable: 'This plugin was not installed from an npm registry, so it has no versions to check.',
       errorGeneric: 'Check failed',
+      hintGitHost: 'Automatic checks cover public GitHub repositories only.',
+      hintGitUnpinned: 'This Git install is not pinned to a commit, so it cannot be updated here; reinstall it from a commit spec instead.',
+      errorGitLimit: 'GitHub anonymous requests are exhausted (60 per hour); try again later.',
+      errorVersion: 'The installed version is not a semantic version, so versions cannot be compared.',
       rebootNote: 'An update replaces the plugin files on disk. A plugin that is already running may only switch to the new version after DSH restarts.',
     }
 
@@ -543,13 +551,165 @@ window.__ModuleLoader__.load({
       return 'registry'
     }
 
+    /** A commit the Host accepts as a pinned Git target. */
+    const FULL_COMMIT = /^[0-9a-f]{40}$/i
+
+    /**
+     * Read a saved Git source into repository coordinates.
+     *
+     * The normalisation mirrors the Host's own `pinnedGitOrigin`, so a spec
+     * rebuilt from these parts names the same repository directory the copy was
+     * installed from — the Host refuses a spec that does not.
+     * @param source - `BundleInfo.source`.
+     * @returns the parts, or undefined when the source is not a Git install.
+     */
+    function gitInstall(source) {
+      if (typeof source !== 'string' || source.length === 0) return undefined
+      const hash = source.indexOf('#')
+      if (hash === -1) return undefined
+      const location = source.slice(0, hash)
+        .replace(/^(github|gitlab|bitbucket|gist):/i, (_prefix, shorthand) => `${shorthand.toLowerCase()}.com/`)
+        .replace(/^git\+/i, '')
+        .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+        .replace(/^[^@/]+@/, '')
+        .replace(/^([^/:]+):(?!\d)/, '$1/')
+        .replace(/\/+$/, '')
+        .replace(/\.git$/i, '')
+        .replace(/^[^/]+/, host => host.toLowerCase())
+      const parts = location.split('/')
+      if (parts.length !== 3 || parts.some(part => part.length === 0)) return undefined
+      const [host, owner, repo] = parts
+      const params = source.slice(hash + 1).split('&').filter(Boolean)
+      return {
+        host,
+        owner,
+        repo,
+        commit: params.find(part => !part.startsWith('path:')),
+        pathParam: params.find(part => part.startsWith('path:')),
+      }
+    }
+
+    /** Rebuild the Git spec that installs `commit` from the same repository. */
+    function buildGitSpec(info, commit) {
+      const base = `git+https://${info.host}/${info.owner}/${info.repo}.git#${commit}`
+      return info.pathParam === undefined ? base : `${base}&${info.pathParam}`
+    }
+
+    /**
+     * Parse a release tag into a version.
+     *
+     * Only plain `x.y.z` and `vx.y.z` tags count: the Host compares the target
+     * against the installed version with semver, so a tag it cannot read as a
+     * version would be refused after the user confirmed the update.
+     */
+    function parseVersion(text) {
+      if (typeof text !== 'string') return undefined
+      const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(text.trim())
+      if (match === null) return undefined
+      return { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]) }
+    }
+
+    function formatVersion(version) {
+      return `${version.major}.${version.minor}.${version.patch}`
+    }
+
+    /** Positive when `a` is newer than `b`; 0 when either is unreadable. */
+    function compareVersion(a, b) {
+      const left = typeof a === 'string' ? parseVersion(a) : a
+      const right = typeof b === 'string' ? parseVersion(b) : b
+      if (left === undefined || right === undefined) return 0
+      return (left.major - right.major) || (left.minor - right.minor) || (left.patch - right.patch)
+    }
+
+    /**
+     * How this bundle can be checked for a newer version.
+     *
+     * Registry copies are asked through the Host. A Git copy is checked here by
+     * listing its repository's tags, because the Host lists no versions for a
+     * Git install and only accepts an exact pinned commit. Only public GitHub
+     * repositories are supported: no token is sent, so private ones are skipped.
+     * @returns the route, or undefined when this bundle cannot be checked.
+     */
+    function checkTarget(bundle) {
+      const kind = updateKind(bundle)
+      if (kind === 'registry') return { kind: 'registry' }
+      if (kind !== 'git') return undefined
+      const info = gitInstall(bundle.source)
+      if (info === undefined || info.host !== 'github.com') return undefined
+      if (info.commit === undefined || !FULL_COMMIT.test(info.commit)) return undefined
+      return { kind: 'git', info }
+    }
+
+    /** Why a bundle cannot be checked here, for the rows that show a reason. */
+    function notUpdatableReason(bundle, t) {
+      if (updateKind(bundle) !== 'git') return undefined
+      const info = gitInstall(bundle.source)
+      if (info === undefined) return undefined
+      if (info.host !== 'github.com') return t('hintGitHost')
+      if (info.commit === undefined || !FULL_COMMIT.test(info.commit)) return t('hintGitUnpinned')
+      return undefined
+    }
+
+    /**
+     * List the newer releases of a public GitHub repository.
+     *
+     * The answer is shaped like the Host's own `PluginVersionList` so one
+     * candidate rule serves both routes.
+     * @param info - repository coordinates from {@link gitInstall}.
+     * @param installed - the installed version, compared with semver.
+     * @returns either a listed answer or a refused one naming the cause.
+     */
+    async function gitVersionList(info, installed) {
+      const base = parseVersion(installed)
+      if (base === undefined) {
+        return { status: 'refused', problem: 'not-updatable', attempts: [], reason: '', gitReason: 'version' }
+      }
+      let tags
+      try {
+        const response = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(info.owner)}/${encodeURIComponent(info.repo)}/tags?per_page=100`,
+          { headers: { accept: 'application/vnd.github+json' } },
+        )
+        if (!response.ok) throw Object.assign(new Error(`github/${response.status}`), { status: response.status })
+        const body = await response.json()
+        tags = Array.isArray(body) ? body : []
+      } catch (error) {
+        const status = error?.status
+        return {
+          status: 'refused',
+          problem: status === 404 ? 'not-found' : 'network',
+          attempts: [],
+          reason: String(error?.message ?? error),
+          gitReason: status === 403 ? 'limit' : undefined,
+        }
+      }
+      const versions = []
+      for (const tag of tags) {
+        const name = tag?.name
+        const commit = tag?.commit?.sha
+        if (typeof name !== 'string' || typeof commit !== 'string' || !FULL_COMMIT.test(commit)) continue
+        const parsed = parseVersion(name)
+        if (parsed === undefined || compareVersion(parsed, base) <= 0) continue
+        versions.push({
+          version: formatVersion(parsed),
+          bundle: true,
+          prerelease: false,
+          tag: name,
+          commit,
+          spec: buildGitSpec(info, commit),
+        })
+      }
+      versions.sort((a, b) => compareVersion(b.version, a.version))
+      return { status: 'listed', installed, registry: null, attempts: [], versions, omitted: 0 }
+    }
+
     /**
      * One row's status, derived only from what the Host answered.
      * `check` is the page's per-package record of the last version query.
      */
     function rowState(bundle, check, updating) {
       if (updating) return { kind: 'updating' }
-      if (updateKind(bundle) !== 'registry') return { kind: 'notUpdatable' }
+      if (checkTarget(bundle) === undefined) return { kind: 'notUpdatable' }
       if (check === undefined) return { kind: 'unknown' }
       if (check.phase === 'checking') return { kind: 'checking' }
       const list = check.list
@@ -597,7 +757,9 @@ window.__ModuleLoader__.load({
         t(copy[0]))
     }
 
-    function errorText(problem, t) {
+    function errorText(problem, t, gitReason) {
+      if (gitReason === 'limit') return t('errorGitLimit')
+      if (gitReason === 'version') return t('errorVersion')
       if (problem === 'not-updatable') return t('errorNotUpdatable')
       if (problem === 'not-found') return t('errorNotFound')
       if (NETWORK_PROBLEMS.has(problem)) return t('errorNetwork')
@@ -815,8 +977,13 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [])
 
+      // Latest listed bundles, readable from callbacks that outlive the render
+      // they were created in (a Git check needs the bundle's own source).
+      const bundlesRef = useRef([])
+      bundlesRef.current = bundles
+
       const updatable = useMemo(
-        () => bundles.filter(bundle => updateKind(bundle) === 'registry'),
+        () => bundles.filter(bundle => checkTarget(bundle) !== undefined),
         [bundles],
       )
 
@@ -864,18 +1031,27 @@ window.__ModuleLoader__.load({
        */
       const checkOne = useCallback(async (name) => {
         if (manager === undefined) return undefined
+        const bundle = bundlesRef.current.find(item => item.name === name)
+        const route = bundle === undefined ? undefined : checkTarget(bundle)
         setChecks(current => ({ ...current, [name]: { phase: 'checking', list: current[name]?.list } }))
-        let answer
-        try {
-          answer = await manager.listVersions(name, {})
-        } catch (error) {
-          const list = { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) }
-          if (aliveRef.current) setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
-          return list
+        let list
+        if (route !== undefined && route.kind === 'git') {
+          // A Git copy has no Host-side version listing; its release tags are
+          // read from the public repository instead.
+          list = await gitVersionList(route.info, bundle.version)
+        } else {
+          let answer
+          try {
+            answer = await manager.listVersions(name, {})
+          } catch (error) {
+            list = { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) }
+            if (aliveRef.current) setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
+            return list
+          }
+          list = answer?.ok === true
+            ? answer.value
+            : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
         }
-        const list = answer?.ok === true
-          ? answer.value
-          : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
         if (aliveRef.current) {
           setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
           setCheckedAt(Date.now())
@@ -936,11 +1112,15 @@ window.__ModuleLoader__.load({
         let answer
         try {
           answer = await manager.updateBundle(target.name, target.to, {
+            // A Git copy updates only to a spec pinned to a full commit of the
+            // same repository; the registry is not asked for it at all.
+            ...target.spec === undefined ? {} : { spec: target.spec },
             // Omit an unknown registry rather than sending `null`: the Host
             // treats a named registry as "ask this one", so `null` would pin
             // the update to a registry literal, while an absent option falls
             // back to the registry the package was installed from.
-            ...target.registry === undefined || target.registry === null ? {} : { registry: target.registry },
+            ...target.spec !== undefined || target.registry === undefined || target.registry === null
+              ? {} : { registry: target.registry },
             requestId: requestId(),
           })
         } catch (error) {
@@ -1084,6 +1264,7 @@ window.__ModuleLoader__.load({
             from: bundle.version,
             to: candidate.version,
             registry: list.registry,
+            spec: candidate.spec,
           })
         }
         if (targets.length === 0) {
@@ -1107,6 +1288,11 @@ window.__ModuleLoader__.load({
         const target = state.kind === 'outdated' ? state.target : undefined
         const title = localizedText(bundle.meta?.title, localeId) ?? bundle.name
         const description = localizedText(bundle.meta?.description, localeId) ?? bundle.description
+        // A failed check used to render only "check failed"; the cause is shown
+        // instead. A row that cannot be checked explains why, too.
+        const note = state.kind === 'error'
+          ? errorText(state.problem, t, check?.list?.gitReason)
+          : state.kind === 'notUpdatable' ? notUpdatableReason(bundle, t) : undefined
         return h('div', {
           className: 'dsh-pu-row',
           key: bundle.name,
@@ -1121,11 +1307,9 @@ window.__ModuleLoader__.load({
           target === undefined ? '—' : target.version),
         h('div', { role: 'cell', className: 'dsh-pu-status' },
           h(StatusChip, { state, t }),
-          // A failed check used to render only "check failed"; the Host names
-          // the cause, so show it instead of discarding it.
-          state.kind === 'error'
-            ? h('span', { className: 'dsh-pu-reason', title: state.reason ?? '' }, errorText(state.problem, t))
-            : null),
+          note === undefined
+            ? null
+            : h('span', { className: 'dsh-pu-reason', title: state.reason ?? '' }, note)),
         h('div', { className: 'dsh-pu-actions', role: 'cell' },
           h('button', {
             type: 'button',
@@ -1146,6 +1330,7 @@ window.__ModuleLoader__.load({
                 from: bundle.version,
                 to: target.version,
                 registry: state.registry ?? null,
+                spec: target.spec,
               })
             },
           }, updatingName === bundle.name ? t('updating') : t('update'))))
