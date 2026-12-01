@@ -10,11 +10,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cc11235/dsh_plugin_update.git"
+    "url": "git+https://github.com/cc11235/dsh-plugins-updater.git"
   },
-  "homepage": "https://github.com/cc11235/dsh_plugin_update#readme",
+  "homepage": "https://github.com/cc11235/dsh-plugins-updater#readme",
   "bugs": {
-    "url": "https://github.com/cc11235/dsh_plugin_update/issues"
+    "url": "https://github.com/cc11235/dsh-plugins-updater/issues"
   },
   "keywords": [
     "deepseek-harness",
