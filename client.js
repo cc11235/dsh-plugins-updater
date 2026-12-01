@@ -641,6 +641,12 @@ window.__ModuleLoader__.load({
      */
     function ConfirmDialog({ open, subject, batch, t, busy, onConfirm, onCancel }) {
       const boxRef = useRef(null)
+      // The page passes a fresh `onCancel` arrow on every render. Holding the
+      // latest one in a ref keeps the key handler subscribed for the dialog's
+      // lifetime instead of unsubscribing and resubscribing on each render —
+      // the page renders on every progress notice while a batch runs.
+      const cancelRef = useRef(onCancel)
+      cancelRef.current = onCancel
 
       useEffect(() => {
         if (!open) return undefined
@@ -648,7 +654,7 @@ window.__ModuleLoader__.load({
         const onKey = (event) => {
           if (event.key === 'Escape' && !busy) {
             event.preventDefault()
-            onCancel()
+            cancelRef.current()
             return
           }
           if (event.key !== 'Tab') return
@@ -677,7 +683,7 @@ window.__ModuleLoader__.load({
         }
         doc?.addEventListener('keydown', onKey)
         return () => { doc?.removeEventListener('keydown', onKey) }
-      }, [open, busy, onCancel])
+      }, [open, busy])
 
       useEffect(() => {
         if (!open) return undefined
