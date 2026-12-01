@@ -1221,16 +1221,17 @@ window.__ModuleLoader__.load({
       // instead of registering a page that could never do anything.
       inject: ['slots', 'locale', 'remote', 'remote.pluginManager'],
       apply(ctx) {
-        // One stylesheet for the plugin's lifetime, removed when it unloads.
-        const doc = globalThis.document
-        if (doc !== undefined && doc.querySelector('style[data-dsh-plugin-updater]') === null) {
+        // One stylesheet owned by this plugin instance. The effect captures the
+        // node it created and removes exactly that node; removing by selector
+        // would delete a stylesheet another live instance still needs.
+        ctx.effect(() => {
+          const doc = globalThis.document
+          if (doc === undefined) return () => {}
           const style = doc.createElement('style')
           style.setAttribute('data-dsh-plugin-updater', '')
           style.textContent = CSS
           doc.head.appendChild(style)
-        }
-        ctx.effect(() => () => {
-          globalThis.document?.querySelector('style[data-dsh-plugin-updater]')?.remove()
+          return () => { style.remove() }
         }, 'plugin-updater: page styles')
 
         const locale = ctx.get('locale')
