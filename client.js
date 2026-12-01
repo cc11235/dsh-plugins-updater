@@ -913,6 +913,18 @@ window.__ModuleLoader__.load({
         }
       }, [props.remote, readBundles])
 
+      // A reconnect delivers no replay of the changes made while the page was
+      // disconnected, so the list is re-read once the connection settles.
+      useEffect(() => {
+        const subscribe = props.onConnectionReset
+        if (typeof subscribe !== 'function') return undefined
+        try {
+          return subscribe(() => { void readBundles() })
+        } catch {
+          return undefined
+        }
+      }, [props.onConnectionReset, readBundles])
+
       /**
        * Update one package and report what the Host said.
        * @returns `{ tone, text }` for the notice, or `{ ok: true }` when the
@@ -1320,6 +1332,10 @@ window.__ModuleLoader__.load({
             remote,
             localeService: locale,
             localeId: activeLocale(),
+            // The client connection announces a reset after it reconnects; a
+            // change made while the page was disconnected reached no event, so
+            // the page re-reads the list then instead of showing stale data.
+            onConnectionReset: (callback) => ctx.on('connection/reset', callback),
           }),
         }, PluginUpdatesPage))
       },
