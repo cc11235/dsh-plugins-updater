@@ -243,7 +243,11 @@ window.__ModuleLoader__.load({
 .dsh-pu-btn[data-variant='primary'] {
   background: var(--dsw-alias-brand-primary);
   border-color: transparent;
-  color: #fff;
+  /* The brand colour is near-black in the light theme and near-white in the
+     dark one, so a literal white label is invisible in dark mode (contrast
+     about 1.05:1). The inverted-label token flips with the theme: white on the
+     dark brand, near-black on the light one (about 9.95:1). */
+  color: var(--dsw-alias-label-primary-inverted, var(--dsw-alias-bg-base));
 }
 
 .dsh-pu-btn[data-variant='primary']:hover:not(:disabled) {
