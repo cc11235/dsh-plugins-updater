@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugins-updater",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Check installed DSH plugins for newer published versions and update them all from one click.",
   "type": "module",
   "license": "MIT",
@@ -24,7 +24,7 @@
     "update-checker"
   ],
   "engines": {
-    "dsh": ">=0.2.2-rc.1"
+    "dsh": ">=0.2.2-rc.1 || >=0.3.0-rc.1"
   },
   "exports": {
     ".": "./index.js",

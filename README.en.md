@@ -52,7 +52,7 @@ After installing, click the **Plugin updates** icon in the left sidebar to open 
 
 ## Compatibility
 
-- Requires DSH `>=0.2.2-rc.1` (see `engines.dsh`).
+- Requires DSH `>=0.2.2-rc.1 || >=0.3.0-rc.1` (see `engines.dsh`): any 0.2.2 or 0.3.x release works.
 - Web and desktop UI only (`dsh.client.platform: web`); the Host half registers no logic of its own.
 
 ## Development

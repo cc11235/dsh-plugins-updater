@@ -985,6 +985,14 @@ window.__ModuleLoader__.load({
         }
       }, [props.t, localeId])
       const manager = props.manager
+      // Read the Remote namespace at call time rather than keeping the object
+      // captured when the plugin applied: DSH may mount the generated
+      // namespaces after activation, and a replaced namespace would otherwise
+      // leave this page calling a stale copy.
+      const resolveManager = useCallback(
+        () => (typeof props.getManager === 'function' ? props.getManager() : props.manager),
+        [props.getManager, props.manager],
+      )
 
       const [bundles, setBundles] = useState([])
       const [listState, setListState] = useState({ phase: 'loading', reason: undefined })
@@ -1024,6 +1032,7 @@ window.__ModuleLoader__.load({
       )
 
       const readBundles = useCallback(async () => {
+        const manager = resolveManager()
         if (manager === undefined) {
           setListState({ phase: 'failed', reason: 'remote-unavailable' })
           return
@@ -1033,7 +1042,11 @@ window.__ModuleLoader__.load({
         setListState(previous => (previous.phase === 'ready' ? previous : { phase: 'loading', reason: undefined }))
         let answer
         try {
-          answer = await manager.listBundles()
+          // DSH 0.3.0 added an optional `options` argument to listBundles; the
+          // generated Remote client checks the argument count, so a zero-argument
+          // call is rejected outright ("expected 1 argument(s), got 0"). An empty
+          // object asks for the full listing and is ignored by older hosts.
+          answer = await manager.listBundles({})
         } catch (error) {
           if (!isCurrent()) return
           setListState({ phase: 'failed', reason: String(error?.message ?? error) })
@@ -1052,7 +1065,7 @@ window.__ModuleLoader__.load({
         setBundles(rows)
         setChecks(current => pruneChecks(current, rows))
         setListState({ phase: 'ready', reason: undefined })
-      }, [manager])
+      }, [resolveManager])
 
       /**
        * Query one package's newer versions and record the answer.
@@ -1066,6 +1079,7 @@ window.__ModuleLoader__.load({
        * @returns the Host's answer, or undefined when no manager is available.
        */
       const checkOne = useCallback(async (name) => {
+        const manager = resolveManager()
         if (manager === undefined) return undefined
         const bundle = bundlesRef.current.find(item => item.name === name)
         const route = bundle === undefined ? undefined : checkTarget(bundle)
@@ -1093,7 +1107,7 @@ window.__ModuleLoader__.load({
           setCheckedAt(Date.now())
         }
         return list
-      }, [manager])
+      }, [resolveManager])
 
       const checkAll = useCallback(async () => {
         if (busyRef.current) return
@@ -1143,6 +1157,7 @@ window.__ModuleLoader__.load({
        *   caller collects the outcomes itself.
        */
       const updateOne = useCallback(async (target) => {
+        const manager = resolveManager()
         if (manager === undefined) return { ok: false, tone: 'error', text: t('updateLost') }
         setUpdatingName(target.name)
         let answer
@@ -1192,7 +1207,7 @@ window.__ModuleLoader__.load({
           return { ok: true, tone: 'warn', text: t('updateOverridden', { name: target.name, version: result.to }) }
         }
         return { ok: true, tone: 'ok', text: t('updateApplied', { name: target.name, version: result.to }) }
-      }, [manager, t])
+      }, [resolveManager, t])
 
       const runUpdate = useCallback(async () => {
         const target = subject
@@ -1520,6 +1535,9 @@ window.__ModuleLoader__.load({
 
         const manager = ctx.get('remote')?.pluginManager
         const remote = ctx.get('remote')
+        // The generated Remote namespaces can be mounted after this apply runs,
+        // and a replaced namespace must not leave the page holding a stale copy.
+        const getManager = () => ctx.get('remote')?.pluginManager
 
         /**
          * Copy for the sidebar label. `label` is a thunk the host re-reads on
@@ -1557,6 +1575,7 @@ window.__ModuleLoader__.load({
           locale: NS,
           inject: () => ({
             manager,
+            getManager,
             remote,
             localeService: locale,
             localeId: activeLocale(),
