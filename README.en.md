@@ -28,6 +28,7 @@ After installing, click the **Plugin updates** icon in the left sidebar to open 
 - **Per-plugin control**: each row can be checked on its own, and a single plugin can be updated by itself.
 - **In-page confirmation**: both the update confirmation and the release notes expand inside the page without a scrim or overlay, so other plugins stay visible; a row confirms in place, and the batch panel sits above the table.
 - **Release notes**: when a newer version exists, a row can expand its release notes, and after clicking update the confirmation and the target version's notes appear directly below that row; a batch confirmation can expand them item by item. Notes come from the Release a plugin author published on GitHub and are prefetched together with the check, so expanding them is instant.
+- **Automatic checks and a dot**: about 15 seconds after DSH starts, and then every 4 hours, the plugin checks in the background; when updateable plugins are found, a dot appears on the Plugin updates icon in the sidebar. Opening the page shows the versions already found so they can be updated directly, and a manual check or a finished update keeps the dot in sync.
 - **Install source is recognised**: plugins from the plugin market, from GitHub at a fixed version, and from a local folder are handled separately, and the page states whether each can be checked and why.
 - **Clear status**: up to date, update available, checking, check failed, a newer version that cannot be installed now, and not updatable each have their own marker; a failed check shows its reason.
 - **Automatic refresh**: the list re-reads itself when plugins are installed, removed, enabled or disabled, and after the connection recovers.
@@ -45,6 +46,7 @@ After installing, click the **Plugin updates** icon in the left sidebar to open 
 - Only public repositories on `github.com` are supported; no credentials are sent, so private repositories are skipped.
 - GitHub queries use the anonymous API, limited to 60 requests per hour; exceeding it shows a retry-later hint.
 - Release notes are read only from the body of a Release on a public GitHub repository; when a plugin is not linked to a public repository or the author has not published a Release for that version, the page says they are unavailable and the update still works.
+- Automatic checks run only while the DSH client is running (nothing runs in the background after DSH closes; the next start checks again); the first pass begins about 15 seconds after startup, a failed pass retries in about 5 minutes, and the interval is 4 hours.
 - A plugin installed from a local folder has no version record to compare against; the row is marked "not updatable" and says why.
 - Plugins shipped with DSH update together with DSH and are not checked here.
 - An update removes the plugin and installs it again. If the plugin is running, the new code may need a **DSH restart**; the page says so.

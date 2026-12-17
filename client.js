@@ -89,6 +89,7 @@ window.__ModuleLoader__.load({
       notesLimited: 'GitHub 查询次数暂时用完，请稍后再试。',
       notesRetry: '重试',
       notesSource: '在 GitHub 上查看原文',
+      updateBadge: '有 {count} 个插件可更新',
     }
 
     const en = {
@@ -167,6 +168,7 @@ window.__ModuleLoader__.load({
       notesLimited: 'The GitHub query limit is used up for now; try again later.',
       notesRetry: 'Retry',
       notesSource: 'View the original on GitHub',
+      updateBadge: '{count} plugins can be updated',
     }
 
     function fill(template, params) {
@@ -541,6 +543,17 @@ window.__ModuleLoader__.load({
 .dsh-pu-notes pre code { padding: 0; background: none; }
 .dsh-pu-notes a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .dsh-pu-notes p.dsh-pu-notes-source { margin: 8px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dsh-pu-badge { display: inline-flex; align-items: center; }
+.dsh-pu-badge-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-warn-primary);
+  /* A ring in the sidebar fill keeps the dot legible where it overlaps the
+     panel icon in the collapsed rail. */
+  box-shadow: 0 0 0 2px var(--dsw-specific-sidebar-fill, transparent);
+}
 .dsh-pu-visually-hidden {
   position: absolute;
   width: 1px;
@@ -1056,6 +1069,248 @@ window.__ModuleLoader__.load({
       return changed ? next : current
     }
 
+    /* ------------------------------------------------------- shared update state */
+
+    // How often the background check runs while DSH is open, how long after
+    // startup the first one starts, and how soon a failed pass is retried.
+    // Plugin releases are infrequent, so the interval stays in hours; every
+    // pass still costs registry lookups and the anonymous GitHub allowance.
+    const AUTO_CHECK_INTERVAL = 4 * 60 * 60 * 1000
+    const AUTO_CHECK_START_DELAY = 15 * 1000
+    const AUTO_CHECK_RETRY_DELAY = 5 * 60 * 1000
+    // A manager that is not mounted yet is a startup ordering matter, not a
+    // failure of the check, so it is retried much sooner than a failed pass.
+    const AUTO_CHECK_UNAVAILABLE_RETRY = 30 * 1000
+
+    /**
+     * The observable behind both the page and the sidebar dot.
+     *
+     * One object holds the bundles, their version checks and the last check
+     * time, so a background pass and checks started from the page write to the
+     * same place; the dot therefore always agrees with the page, whichever of
+     * them last checked. A snapshot changes only when one of those values
+     * changes, as `useSyncExternalStore` requires.
+     */
+    function createUpdateStore() {
+      let snapshot = { bundles: [], checks: {}, checkedAt: undefined }
+      const listeners = new Set()
+      const emit = () => { for (const listener of [...listeners]) listener() }
+      const setSnapshot = (next) => { snapshot = next; emit() }
+      return {
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        getSnapshot: () => snapshot,
+        /** Replace the bundle list, dropping checks that no longer describe it. */
+        setBundles(rows) {
+          const checks = pruneChecks(snapshot.checks, rows)
+          setSnapshot({ ...snapshot, bundles: rows, checks })
+        },
+        updateChecks(updater) {
+          const checks = typeof updater === 'function' ? updater(snapshot.checks) : updater
+          if (checks === snapshot.checks) return
+          setSnapshot({ ...snapshot, checks })
+        },
+        setCheckedAt(time) {
+          setSnapshot({ ...snapshot, checkedAt: time })
+        },
+      }
+    }
+
+    /**
+     * The release-notes cache, shared by row expansion, batch confirmation and
+     * the prefetch that runs with a version check, so the same package and
+     * version is fetched only once per page load.
+     */
+    function createNotesStore() {
+      let snapshot = {}
+      const listeners = new Set()
+      const emit = () => { for (const listener of [...listeners]) listener() }
+      const setSnapshot = (next) => { snapshot = next; emit() }
+      return {
+        subscribe(listener) {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+        getSnapshot: () => snapshot,
+        /** Load once per key; `force` retries a failed read. */
+        async load(note, force) {
+          if (note === undefined || note === null || typeof note.key !== 'string') return
+          const existing = snapshot[note.key]
+          if (existing !== undefined && (existing.phase === 'loading' || !force)) return
+          setSnapshot({ ...snapshot, [note.key]: { phase: 'loading' } })
+          let result
+          try {
+            result = await fetchReleaseNotes(note)
+          } catch {
+            result = { status: 'error' }
+          }
+          setSnapshot({ ...snapshot, [note.key]: { phase: 'done', result } })
+        },
+      }
+    }
+
+    const updateStore = createUpdateStore()
+    const notesStore = createNotesStore()
+
+    /** The installed third-party bundles a version check can address, in name order. */
+    function listedBundles(value) {
+      const rows = Array.isArray(value) ? value : []
+      return rows
+        .filter(bundle => bundle !== null && typeof bundle === 'object' && typeof bundle.name === 'string')
+        .filter(bundle => bundle.installed === true && bundle.official !== true)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    }
+
+    /**
+     * Check one bundle's newer versions and record the answer in the shared
+     * store, prefetching the target version's notes when there is one. Both
+     * the page's check buttons and the background schedule come through here.
+     */
+    async function checkBundle(manager, bundle) {
+      const route = checkTarget(bundle)
+      if (route === undefined) return undefined
+      updateStore.updateChecks(current => ({
+        ...current,
+        [bundle.name]: { phase: 'checking', list: current[bundle.name]?.list },
+      }))
+      let list
+      if (route.kind === 'git') {
+        // A Git copy has no Host-side version listing; its release tags are
+        // read from the public repository instead.
+        list = await gitVersionList(route.info, bundle.version)
+      } else {
+        try {
+          const answer = await manager.listVersions(bundle.name, {})
+          list = answer?.ok === true
+            ? answer.value
+            : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
+        } catch (error) {
+          list = { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) }
+        }
+      }
+      // An update or removal that finished while this check was in flight
+      // makes the answer describe a version that is no longer installed; drop
+      // it instead of offering that version again.
+      const currentBundle = updateStore.getSnapshot().bundles.find(item => item.name === bundle.name)
+      if (currentBundle === undefined || currentBundle.version !== bundle.version) {
+        updateStore.updateChecks(current => {
+          if (current[bundle.name]?.phase !== 'checking') return current
+          const next = { ...current }
+          delete next[bundle.name]
+          return next
+        })
+        return list
+      }
+      updateStore.updateChecks(current => ({
+        ...current,
+        [bundle.name]: { phase: 'done', list },
+      }))
+      updateStore.setCheckedAt(Date.now())
+      const candidate = updateCandidate(list)
+      if (candidate !== undefined) {
+        const note = noteTargetFor(bundle, candidate, list.registry ?? null)
+        if (note !== undefined) void notesStore.load(note)
+      }
+      return list
+    }
+
+    /**
+     * One complete background pass: list the installed bundles, then check
+     * every checkable one. Returns false only when the list itself could not
+     * be read, so the scheduler retries sooner than the usual interval.
+     */
+    async function autoCheckOnce(manager) {
+      let answer
+      try {
+        answer = await manager.listBundles({})
+      } catch {
+        return false
+      }
+      if (answer?.ok !== true) return false
+      updateStore.setBundles(listedBundles(answer.value))
+      const bundles = updateStore.getSnapshot().bundles
+      for (const bundle of bundles) {
+        if (checkTarget(bundle) === undefined) continue
+        // One package at a time, as a page-wide check does.
+        // eslint-disable-next-line no-await-in-loop
+        await checkBundle(manager, bundle)
+      }
+      return true
+    }
+
+    /** How many installed plugins currently have an installable newer version. */
+    function countAvailableUpdates(snapshot) {
+      let count = 0
+      for (const bundle of snapshot.bundles) {
+        if (checkTarget(bundle) === undefined) continue
+        // A check in flight keeps the list it read last time, so the dot does
+        // not disappear during the few seconds a periodic recheck takes.
+        const list = snapshot.checks[bundle.name]?.list
+        if (list !== undefined && updateCandidate(list) !== undefined) count++
+      }
+      return count
+    }
+
+    /**
+     * Schedule the automatic checks. The first runs shortly after DSH starts
+     * and later ones every {@link AUTO_CHECK_INTERVAL}; a failed pass or a
+     * manager that is not mounted yet retries in minutes instead. The page
+     * calls `requestIfStale` on open so a fresh answer is never thrown away
+     * and a missing or old one is obtained without a click.
+     */
+    function createAutoCheck(getManager) {
+      let disposed = false
+      let timer = null
+      let running = false
+      let lastSuccess = 0
+      const clear = () => {
+        if (timer !== null) {
+          clearTimeout(timer)
+          timer = null
+        }
+      }
+      const schedule = (delay) => {
+        if (disposed) return
+        clear()
+        timer = setTimeout(() => {
+          timer = null
+          void run()
+        }, Math.max(0, delay))
+      }
+      const run = async () => {
+        if (disposed || running) return
+        running = true
+        let ok = false
+        let unavailable = false
+        try {
+          const manager = getManager()
+          if (manager === undefined) unavailable = true
+          else ok = await autoCheckOnce(manager)
+        } catch {
+          ok = false
+        }
+        running = false
+        if (disposed) return
+        if (ok) lastSuccess = Date.now()
+        schedule(ok ? AUTO_CHECK_INTERVAL : unavailable ? AUTO_CHECK_UNAVAILABLE_RETRY : AUTO_CHECK_RETRY_DELAY)
+      }
+      return {
+        start() { schedule(AUTO_CHECK_START_DELAY) },
+        requestIfStale() {
+          if (disposed || running) return
+          const recent = Math.max(lastSuccess, updateStore.getSnapshot().checkedAt ?? 0)
+          if (recent > 0 && Date.now() - recent < AUTO_CHECK_INTERVAL) return
+          schedule(0)
+        },
+        dispose() {
+          disposed = true
+          clear()
+        },
+      }
+    }
+
     function StatusChip({ state, t, title }) {
       const copy = STATUS_COPY[state.kind] ?? STATUS_COPY.unknown
       // The same explanation the row prints is offered on the badge itself, so
@@ -1269,6 +1524,25 @@ window.__ModuleLoader__.load({
     }
 
     /**
+     * The sidebar row's notification dot. It renders only while at least one
+     * installed plugin has an installable newer version; the sentence beside
+     * the dot describes the row for assistive technology. The content is
+     * non-interactive by contract: activating the row opens the page, where
+     * the same result is already checked and can be updated directly.
+     */
+    function UpdateBadge(props) {
+      const snapshot = useSyncExternalStore(props.subscribe, props.getSnapshot, props.getSnapshot)
+      const localeId = useLocaleId(props.localeService, 'en')
+      const count = countAvailableUpdates(snapshot)
+      if (count === 0) return null
+      const dict = String(localeId).toLowerCase().startsWith('zh') ? zh : en
+      const text = fill(dict.updateBadge ?? en.updateBadge, { count: String(count) })
+      return h('span', { className: 'dsh-pu-badge', title: text },
+        h('span', { className: 'dsh-pu-badge-dot', 'aria-hidden': true }),
+        h('span', { className: 'dsh-pu-visually-hidden' }, text))
+    }
+
+    /**
      * The update page. `manager` is the Host's `pluginManager` Remote namespace
      * injected by `apply`; `t` prefers the host binding from the registration's
      * `locale` option and falls back to this plugin's own dictionaries.
@@ -1300,16 +1574,21 @@ window.__ModuleLoader__.load({
         [props.getManager, props.manager],
       )
 
-      const [bundles, setBundles] = useState([])
+      // The bundles, version checks and notes live in the shared stores, so a
+      // background check, the sidebar dot and this page all see the same data.
+      const snapshot = useSyncExternalStore(updateStore.subscribe, updateStore.getSnapshot, updateStore.getSnapshot)
+      const notes = useSyncExternalStore(notesStore.subscribe, notesStore.getSnapshot, notesStore.getSnapshot)
+      const bundles = snapshot.bundles
+      const checks = snapshot.checks
+      const checkedAt = snapshot.checkedAt
+      const loadNotes = notesStore.load
+
       const [listState, setListState] = useState({ phase: 'loading', reason: undefined })
-      const [checks, setChecks] = useState({})
-      const [checkedAt, setCheckedAt] = useState(undefined)
       const [notice, setNotice] = useState(null)
       const [updatingName, setUpdatingName] = useState(null)
       const [subject, setSubject] = useState(null)
       const [batch, setBatch] = useState(null)
       const [batchOpen, setBatchOpen] = useState(null)
-      const [notes, setNotes] = useState({})
       const [notesView, setNotesView] = useState(null)
 
       const aliveRef = useRef(true)
@@ -1317,13 +1596,6 @@ window.__ModuleLoader__.load({
       // The packages the batch confirmation was opened for, read by the
       // handler after `setBatch(null)` has cleared the visible list.
       const batchRef = useRef(null)
-      // Latest per-package check records, readable from a loop that outlives
-      // the render its callback was created in.
-      const checksRef = useRef({})
-      checksRef.current = checks
-      // Latest release-notes records, so the row and batch panels share one request.
-      const notesRef = useRef({})
-      notesRef.current = notes
       // A read that returns after a newer read started carries older state;
       // the sequence lets it drop itself instead of overwriting the newer list.
       const readSeq = useRef(0)
@@ -1333,34 +1605,10 @@ window.__ModuleLoader__.load({
         return () => { aliveRef.current = false }
       }, [])
 
-      // Latest listed bundles, readable from callbacks that outlive the render
-      // they were created in (a Git check needs the bundle's own source).
-      const bundlesRef = useRef([])
-      bundlesRef.current = bundles
       // Row elements, so a row's inline confirmation can be scrolled into view.
       const rowRefs = useRef(new Map())
       // The scrolling body, scrolled to its top when a batch confirmation opens.
       const bodyRef = useRef(null)
-
-      /**
-       * Load the release notes for one offered update, once per target version.
-       * `force` retries a failed read; a read already in flight is never
-       * started twice, and a finished answer is reused.
-       */
-      const loadNotes = useCallback(async (note, force) => {
-        if (note === undefined || note === null || typeof note.key !== 'string') return
-        const existing = notesRef.current[note.key]
-        if (existing !== undefined && (existing.phase === 'loading' || !force)) return
-        setNotes(current => ({ ...current, [note.key]: { phase: 'loading' } }))
-        let result
-        try {
-          result = await fetchReleaseNotes(note)
-        } catch {
-          result = { status: 'error' }
-        }
-        if (!aliveRef.current) return
-        setNotes(current => ({ ...current, [note.key]: { phase: 'done', result } }))
-      }, [])
 
       // A row confirmation shows the target version's notes; load them as soon
       // as the confirmation opens, not before the user asks for them.
@@ -1419,66 +1667,22 @@ window.__ModuleLoader__.load({
           setListState({ phase: 'failed', reason: answer?.error?.message ?? 'unknown' })
           return
         }
-        const value = Array.isArray(answer.value) ? answer.value : []
-        const rows = value
-          .filter(bundle => bundle !== null && typeof bundle === 'object' && typeof bundle.name === 'string')
-          .filter(bundle => bundle.installed === true && bundle.official !== true)
-          .sort((a, b) => a.name.localeCompare(b.name))
-        setBundles(rows)
-        setChecks(current => pruneChecks(current, rows))
+        updateStore.setBundles(listedBundles(answer.value))
         setListState({ phase: 'ready', reason: undefined })
       }, [resolveManager])
 
       /**
-       * Query one package's newer versions and record the answer.
-       *
-       * It returns the `PluginVersionList` so a caller can use the answer
-       * directly. Reading it back from state immediately after the await is not
-       * safe: React applies the `setChecks` of this call in a later task, so a
-       * caller that read the rendered value right away would see the previous
-       * render — which made a one-package batch look empty.
+       * Query one package's newer versions through the shared check path.
        * @param name - the installed package name.
-       * @returns the Host's answer, or undefined when no manager is available.
+       * @returns the Host's answer, or undefined when no manager or bundle is available.
        */
       const checkOne = useCallback(async (name) => {
         const manager = resolveManager()
         if (manager === undefined) return undefined
-        const bundle = bundlesRef.current.find(item => item.name === name)
-        const route = bundle === undefined ? undefined : checkTarget(bundle)
-        setChecks(current => ({ ...current, [name]: { phase: 'checking', list: current[name]?.list } }))
-        let list
-        if (route !== undefined && route.kind === 'git') {
-          // A Git copy has no Host-side version listing; its release tags are
-          // read from the public repository instead.
-          list = await gitVersionList(route.info, bundle.version)
-        } else {
-          let answer
-          try {
-            answer = await manager.listVersions(name, {})
-          } catch (error) {
-            list = { status: 'refused', problem: 'unknown', attempts: [], reason: String(error?.message ?? error) }
-            if (aliveRef.current) setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
-            return list
-          }
-          list = answer?.ok === true
-            ? answer.value
-            : { status: 'refused', problem: 'unknown', attempts: [], reason: answer?.error?.message ?? 'unknown' }
-        }
-        if (aliveRef.current) {
-          setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
-          setCheckedAt(Date.now())
-          // Fetch the target version's notes together with the check, so
-          // opening them later is instant. loadNotes is keyed by package and
-          // version, so a target already loaded or in flight is not asked for
-          // again.
-          const candidate = updateCandidate(list)
-          if (candidate !== undefined && bundle !== undefined) {
-            const note = noteTargetFor(bundle, candidate, list.registry ?? null)
-            if (note !== undefined) void loadNotes(note)
-          }
-        }
-        return list
-      }, [resolveManager, loadNotes])
+        const bundle = updateStore.getSnapshot().bundles.find(item => item.name === name)
+        if (bundle === undefined) return undefined
+        return checkBundle(manager, bundle)
+      }, [resolveManager])
 
       const checkAll = useCallback(async () => {
         if (busyRef.current) return
@@ -1496,7 +1700,12 @@ window.__ModuleLoader__.load({
         }
       }, [updatable, checkOne])
 
-      useEffect(() => { void readBundles() }, [readBundles])
+      useEffect(() => {
+        void readBundles()
+        // Opening the page is a good moment to obtain a fresh result without
+        // waiting for the background timer; a recent answer is kept as is.
+        if (typeof props.requestCheckIfStale === 'function') props.requestCheckIfStale()
+      }, [readBundles, props.requestCheckIfStale])
 
       // A change from this page, the Plugins page, or the CLI makes the list
       // worth reading again; the forwarded event carries no payload.
@@ -1673,7 +1882,7 @@ window.__ModuleLoader__.load({
         try {
           for (const bundle of updatable) {
             if (!aliveRef.current) return
-            const known = checksRef.current[bundle.name]
+            const known = updateStore.getSnapshot().checks[bundle.name]
             if (known?.phase === 'done') { lists.set(bundle.name, known.list); continue }
             lists.set(bundle.name, await checkOne(bundle.name))
           }
@@ -2078,6 +2287,25 @@ window.__ModuleLoader__.load({
         // and a replaced namespace must not leave the page holding a stale copy.
         const getManager = () => ctx.get('remote')?.pluginManager
 
+        // The background check runs while the client is loaded, whether or not
+        // the page is open: the sidebar dot and the page both read its results.
+        const autoCheck = createAutoCheck(getManager)
+        ctx.effect(() => {
+          autoCheck.start()
+          let stopReset
+          try {
+            // A reconnect means the last attempt may have failed offline; the
+            // scheduler checks whether a fresh answer is actually missing.
+            stopReset = ctx.on('connection/reset', () => { autoCheck.requestIfStale() })
+          } catch {
+            stopReset = undefined
+          }
+          return () => {
+            autoCheck.dispose()
+            if (typeof stopReset === 'function') stopReset()
+          }
+        }, 'plugin-updater: background checks')
+
         /**
          * Copy for the sidebar label. `label` is a thunk the host re-reads on
          * every projection, so resolving the language here keeps the entry
@@ -2108,6 +2336,18 @@ window.__ModuleLoader__.load({
           locale: NS,
         }, PanelIcon))
 
+        ctx.slots.inject('sidebar.panellist.trailing', () => ctx.slots.register({
+          name: 'sidebar.panellist.trailing',
+          id: PANEL_ID,
+          order: 35,
+          locale: NS,
+          inject: () => ({
+            subscribe: updateStore.subscribe,
+            getSnapshot: updateStore.getSnapshot,
+            localeService: locale,
+          }),
+        }, UpdateBadge))
+
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,
@@ -2122,6 +2362,7 @@ window.__ModuleLoader__.load({
             // change made while the page was disconnected reached no event, so
             // the page re-reads the list then instead of showing stale data.
             onConnectionReset: (callback) => ctx.on('connection/reset', callback),
+            requestCheckIfStale: autoCheck.requestIfStale,
           }),
         }, PluginUpdatesPage))
       },

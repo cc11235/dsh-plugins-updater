@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Plugin updates",
-    "description": "Open Plugin updates from the sidebar. Update all checks every installed third-party plugin, gathers the ones with newer versions into a single confirmation, and updates them in turn; individual rows can be checked and updated on their own, optionally to a chosen version. Checks cover plugins installed from the plugin market (npm) and GitHub plugins installed at a fixed version. A failed update restores the previous version, and plugins that need a DSH restart say so."
+    "description": "Open Plugin updates from the sidebar. About 15 seconds after startup and every 4 hours it checks installed third-party plugins automatically, shows a dot on its sidebar icon when newer versions exist, and lets you update directly; confirmations and release notes expand inside the page. Individual rows can be checked and updated on their own. Checks cover plugins from the plugin marketplace (npm) and GitHub plugins installed at a fixed version. A failed update restores the previous version, and plugins that need a DSH restart say so."
   }
 }
