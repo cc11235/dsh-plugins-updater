@@ -80,6 +80,15 @@ window.__ModuleLoader__.load({
       errorGitLimit: 'GitHub 查询次数暂时用完（每小时 60 次），请稍后再试。',
       errorVersion: '这个插件的版本号不符合常见格式，无法比较新旧，不能自动检查更新。',
       rebootNote: '更新会替换磁盘上的插件文件。正在运行的插件可能需要重启 DSH 后才切换到新版本。',
+      notes: '更新说明',
+      notesHide: '收起说明',
+      notesLoading: '正在获取更新说明…',
+      notesEmpty: '作者没有提供这个版本的更新说明。',
+      notesNoRepository: '这个插件没有关联公开的代码仓库，无法获取更新说明。',
+      notesFailed: '获取更新说明失败。',
+      notesLimited: 'GitHub 查询次数暂时用完，请稍后再试。',
+      notesRetry: '重试',
+      notesSource: '在 GitHub 上查看原文',
     }
 
     const en = {
@@ -149,6 +158,15 @@ window.__ModuleLoader__.load({
       errorGitLimit: 'The GitHub query limit is used up for now (60 per hour); try again later.',
       errorVersion: "This plugin's version cannot be compared with published ones, so updates cannot be checked automatically.",
       rebootNote: 'An update replaces the plugin files on disk. A plugin that is already running may only switch to the new version after DSH restarts.',
+      notes: 'Release notes',
+      notesHide: 'Hide notes',
+      notesLoading: 'Loading release notes…',
+      notesEmpty: 'The author did not provide release notes for this version.',
+      notesNoRepository: 'This plugin is not linked to a public code repository, so release notes are unavailable.',
+      notesFailed: 'Could not load the release notes.',
+      notesLimited: 'The GitHub query limit is used up for now; try again later.',
+      notesRetry: 'Retry',
+      notesSource: 'View the original on GitHub',
     }
 
     function fill(template, params) {
@@ -304,7 +322,7 @@ window.__ModuleLoader__.load({
 .dsh-pu-thead,
 .dsh-pu-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 110px 110px 190px 178px;
+  grid-template-columns: minmax(0, 1fr) 110px 110px 190px 264px;
   align-items: center;
   gap: 12px;
   padding: 0 16px;
@@ -320,6 +338,7 @@ window.__ModuleLoader__.load({
 .dsh-pu-row {
   min-height: 58px;
   padding-block: 10px;
+  row-gap: 10px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 
@@ -367,7 +386,7 @@ window.__ModuleLoader__.load({
 .dsh-pu-chip[data-tone='error'] { color: var(--dsw-alias-state-error-primary); border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 40%, transparent); }
 .dsh-pu-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 
-.dsh-pu-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.dsh-pu-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .dsh-pu-status { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
 .dsh-pu-reason {
   max-width: 100%;
@@ -404,49 +423,124 @@ window.__ModuleLoader__.load({
 .dsh-pu-empty { padding: 28px 16px; text-align: center; color: var(--dsw-alias-label-secondary); font-size: 13px; line-height: 20px; }
 .dsh-pu-empty p { margin: 0; }
 
-.dsh-pu-modal-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  box-sizing: border-box;
-  background: color-mix(in srgb, #000 42%, transparent);
-}
-
-.dsh-pu-modal {
-  width: 100%;
-  max-width: 460px;
-  box-sizing: border-box;
-  padding: 20px;
+.dsh-pu-detail {
+  grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  border-radius: var(--dsw-radius-lg);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-overlay);
-  color: var(--dsw-alias-label-primary);
-  box-shadow: 0 12px 32px color-mix(in srgb, #000 28%, transparent);
-  font-family: var(--dsw-font-family);
+  gap: 8px;
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
+.dsh-pu-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dsh-pu-detail-text { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }
 
-.dsh-pu-modal-title { margin: 0; font-size: 16px; font-weight: 500; line-height: 24px; }
-.dsh-pu-modal-text { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
-.dsh-pu-modal-foot { display: flex; justify-content: flex-end; gap: 8px; }
-.dsh-pu-modal-lead { margin: 0 0 8px; }
-.dsh-pu-modal-list {
-  margin: 0; padding: 8px 10px; list-style: none;
-  max-height: 240px; overflow-y: auto;
+.dsh-pu-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  padding: 14px 16px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+}
+.dsh-pu-confirm-lead { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }
+.dsh-pu-confirm-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.dsh-pu-confirm-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+}
+.dsh-pu-confirm-list li:first-child { padding-top: 0; }
+.dsh-pu-confirm-list li:last-child { padding-bottom: 0; border-bottom: 0; }
+.dsh-pu-confirm-item { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.dsh-pu-confirm-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.dsh-pu-confirm-ver { flex: none; font-size: 13px; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.dsh-pu-confirm-foot { display: flex; justify-content: flex-end; gap: 8px; }
+
+.dsh-pu-link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: inherit;
+  color: var(--dsw-alias-label-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.dsh-pu-link:hover { opacity: 0.72; }
+.dsh-pu-link:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.dsh-pu-notes-section { display: flex; flex-direction: column; gap: 6px; }
+.dsh-pu-notes-label { margin: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+.dsh-pu-notes {
+  max-height: 240px;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px 12px;
   border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-sm);
   background: var(--dsw-alias-bg-layer-1);
-  display: flex; flex-direction: column; gap: 6px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
 }
-.dsh-pu-modal-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 12px; line-height: 18px; }
-.dsh-pu-modal-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-primary); }
-.dsh-pu-modal-ver { flex: none; color: var(--dsw-alias-label-secondary); font-variant-numeric: tabular-nums; }
+.dsh-pu-notes[data-state='muted'] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.dsh-pu-notes p { margin: 0 0 8px; white-space: pre-wrap; }
+.dsh-pu-notes ul, .dsh-pu-notes ol { margin: 0 0 8px; padding-left: 20px; }
+.dsh-pu-notes li { margin: 2px 0; }
+.dsh-pu-notes h3, .dsh-pu-notes h4 { margin: 10px 0 6px; font-size: 13px; font-weight: 600; line-height: 20px; }
+.dsh-pu-notes > :first-child { margin-top: 0; }
+.dsh-pu-notes > :last-child { margin-bottom: 0; }
+.dsh-pu-notes code {
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: var(--dsw-alias-bg-layer-2);
+  font-family: var(--dsw-font-mono, ui-monospace, monospace);
+  font-size: 11.5px;
+}
+.dsh-pu-notes pre {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+.dsh-pu-notes pre code { padding: 0; background: none; }
+.dsh-pu-notes a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.dsh-pu-notes p.dsh-pu-notes-source { margin: 8px 0 0; font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dsh-pu-visually-hidden {
   position: absolute;
   width: 1px;
@@ -462,7 +556,7 @@ window.__ModuleLoader__.load({
 @media (max-width: 880px) {
   .dsh-pu-thead { display: none; }
   .dsh-pu-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
-  .dsh-pu-actions { grid-column: 2; grid-row: 1 / span 2; }
+  .dsh-pu-actions { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
   .dsh-pu-cell-version { display: none; }
 }
 `
@@ -733,6 +827,188 @@ window.__ModuleLoader__.load({
       return { status: 'listed', installed, registry: null, attempts: [], versions, omitted: 0 }
     }
 
+    /* ---------------------------------------------------------- release notes */
+
+    // Only public GitHub repositories are read, without a token, so the notes
+    // share the anonymous hourly allowance with the Git tag lookups above.
+    const NPM_DEFAULT_REGISTRY = 'https://registry.npmjs.org'
+    const GITHUB_API = 'https://api.github.com'
+
+    /**
+     * The registry URL path segment for a package name: the scope's `@` stays
+     * literal and only the slash between scope and name is encoded, which is
+     * the form every npm-compatible registry serves.
+     */
+    function registryName(name) {
+      return name.startsWith('@')
+        ? `@${encodeURIComponent(name.slice(1))}`
+        : encodeURIComponent(name)
+    }
+
+    /**
+     * Read `owner`/`repo` out of a manifest `repository` field (or a homepage),
+     * accepting npm's shorthands and the Git URL spellings packages use.
+     * Repositories on other hosts are left alone: only GitHub's release API is
+     * read here.
+     * @returns `{ owner, repo }`, or undefined when it does not name a GitHub repository.
+     */
+    function repositoryCoordinates(value, shorthandAllowed = true) {
+      let url = typeof value === 'string' ? value
+        : value !== null && typeof value === 'object' && typeof value.url === 'string' ? value.url
+          : undefined
+      if (url === undefined) return undefined
+      url = url.trim()
+      if (url.length === 0) return undefined
+      const shorthand = /^(?:github:)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?$/i.exec(url)
+      if (shorthandAllowed && shorthand !== null) return { owner: shorthand[1], repo: shorthand[2] }
+      let parsed
+      try {
+        parsed = new URL(
+          url
+            .replace(/^git\+/i, '')
+            .replace(/^git:\/\//i, 'https://')
+            .replace(/^ssh:\/\/git@/i, 'https://')
+            .replace(/^git@([^:]+):/i, 'https://$1/'),
+        )
+      } catch {
+        return undefined
+      }
+      const host = parsed.hostname.toLowerCase()
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || (host !== 'github.com' && host !== 'www.github.com')) {
+        return undefined
+      }
+      const parts = parsed.pathname.replace(/^\/+/, '').split('/')
+      if (parts.length < 2) return undefined
+      const owner = parts[0]
+      const repo = parts[1].replace(/\.git$/i, '')
+      if (owner.length === 0 || repo.length === 0) return undefined
+      return { owner, repo }
+    }
+
+    /**
+     * The version a release tag names.
+     *
+     * Release tags are usually `v1.2.3` or `1.2.3`; a repository with several
+     * packages writes `name@1.2.3` or `packages/name/v1.2.3`. Only the last
+     * path segment is read, and only a plain three-part version counts.
+     */
+    function versionFromTag(tag) {
+      if (typeof tag !== 'string') return undefined
+      const tail = tag.trim().replace(/^.*[/@]/, '')
+      const match = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tail)
+      return match === null ? undefined : `${Number(match[1])}.${Number(match[2])}.${Number(match[3])}`
+    }
+
+    function targetVersion(version) {
+      return String(version).trim().replace(/^v/i, '').split('+')[0]
+    }
+
+    async function githubGet(url) {
+      const response = await fetch(url, { headers: { accept: 'application/vnd.github+json' } })
+      if (response.status === 403 || response.status === 429) return { status: 'limit' }
+      if (response.status === 404) return { status: 'missing' }
+      if (!response.ok) return { status: 'error' }
+      return { status: 'ok', body: await response.json() }
+    }
+
+    function releaseNotesFrom(release) {
+      if (release === null || typeof release !== 'object' || release.draft === true) {
+        return { status: 'none', reason: 'no-release' }
+      }
+      const body = typeof release.body === 'string' ? release.body.trim() : ''
+      if (body.length === 0) return { status: 'none', reason: 'no-release' }
+      return {
+        status: 'ok',
+        body,
+        url: typeof release.html_url === 'string' ? release.html_url : undefined,
+      }
+    }
+
+    /**
+     * Ask the registry that answered for the target version's manifest and
+     * read its repository. The public npm registry is the fallback, because a
+     * configured mirror may not serve per-version manifests.
+     */
+    async function repositoryForRegistry(note) {
+      const registries = []
+      if (typeof note.registry === 'string' && note.registry.length > 0) registries.push(note.registry)
+      if (!registries.includes(NPM_DEFAULT_REGISTRY)) registries.push(NPM_DEFAULT_REGISTRY)
+      for (const base of registries) {
+        try {
+          const url = `${base.replace(/\/+$/, '')}/${registryName(note.name)}/${encodeURIComponent(note.version)}`
+          const response = await fetch(url, { headers: { accept: 'application/json' } })
+          if (!response.ok) continue
+          const manifest = await response.json()
+          const coordinates = repositoryCoordinates(manifest?.repository)
+            ?? repositoryCoordinates(manifest?.homepage, false)
+          if (coordinates !== undefined) return coordinates
+        } catch { /* try the next registry */ }
+      }
+      return undefined
+    }
+
+    /**
+     * Read the release notes a plugin author published for one version.
+     *
+     * `note.route` is the same route the version check took: a Git install
+     * already knows its repository and tag, while a registry install has its
+     * repository read from the target version's manifest. Notes are the body
+     * of a published GitHub release; nothing is inferred from tags or commit
+     * messages, and a package without a public repository simply has none.
+     * @returns a result whose `status` is `ok`, `none`, `limit` or `error`.
+     */
+    async function fetchReleaseNotes(note) {
+      let coordinates
+      try {
+        coordinates = note.route === 'git' && note.info !== undefined
+          ? { owner: note.info.owner, repo: note.info.repo }
+          : await repositoryForRegistry(note)
+      } catch {
+        return { status: 'error' }
+      }
+      if (coordinates === undefined) return { status: 'none', reason: 'no-repository' }
+      const base = `${GITHUB_API}/repos/${encodeURIComponent(coordinates.owner)}/${encodeURIComponent(coordinates.repo)}`
+      try {
+        if (note.route === 'git' && typeof note.tag === 'string' && note.tag.length > 0) {
+          const exact = await githubGet(`${base}/releases/tags/${encodeURIComponent(note.tag)}`)
+          if (exact.status === 'ok') return releaseNotesFrom(exact.body)
+          if (exact.status === 'limit') return { status: 'limit' }
+          if (exact.status === 'error') return { status: 'error' }
+          // A missing exact tag falls through to the recent releases, whose
+          // tags may spell the version differently.
+        }
+        const list = await githubGet(`${base}/releases?per_page=100`)
+        if (list.status === 'limit') return { status: 'limit' }
+        if (list.status === 'missing') return { status: 'none', reason: 'no-release' }
+        if (list.status !== 'ok') return { status: 'error' }
+        const releases = Array.isArray(list.body) ? list.body : []
+        const wanted = targetVersion(note.version)
+        const match = releases.find(release => release !== null && typeof release === 'object'
+          && release.draft !== true && versionFromTag(release.tag_name) === wanted)
+        return match === undefined ? { status: 'none', reason: 'no-release' } : releaseNotesFrom(match)
+      } catch {
+        return { status: 'error' }
+      }
+    }
+
+    /**
+     * Everything a notes request needs, captured when the update was offered,
+     * keyed so the same package and version is fetched only once.
+     */
+    function noteTargetFor(bundle, target, registry) {
+      const route = checkTarget(bundle)
+      if (route === undefined || target === undefined) return undefined
+      return {
+        key: `${bundle.name}@${target.version}`,
+        name: bundle.name,
+        version: target.version,
+        registry: registry ?? null,
+        tag: target.tag,
+        route: route.kind,
+        info: route.info,
+      }
+    }
+
     /**
      * One row's status, derived only from what the Host answered.
      * `check` is the page's per-package record of the last version query.
@@ -830,109 +1106,139 @@ window.__ModuleLoader__.load({
       return typeof first === 'string' ? first : undefined
     }
 
-    /* ---------------------------------------------------------------- dialog */
+    /* ----------------------------------------------------------- release notes UI */
+
+    // Release notes are Markdown written by each plugin's author. Only the
+    // handful of constructs release notes actually use are rendered, at most
+    // two levels deep, and every string becomes text nodes rather than markup.
+    const INLINE_NOTES = /`([^`\n]+)`|\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g
+
+    function renderNotesInline(text, keyBase) {
+      const nodes = []
+      let last = 0
+      let index = 0
+      INLINE_NOTES.lastIndex = 0
+      let match
+      while ((match = INLINE_NOTES.exec(text)) !== null) {
+        if (match.index > last) nodes.push(text.slice(last, match.index))
+        const key = `${keyBase}-${index++}`
+        if (match[1] !== undefined) nodes.push(h('code', { key }, match[1]))
+        else if (match[2] !== undefined) nodes.push(h('strong', { key }, match[2]))
+        // Only http(s) links are made clickable; a relative or other-scheme
+        // target stays visible as plain text.
+        else nodes.push(h('a', { key, href: match[4], target: '_blank', rel: 'noopener noreferrer' }, match[3]))
+        last = INLINE_NOTES.lastIndex
+      }
+      if (last < text.length) nodes.push(text.slice(last))
+      return nodes
+    }
+
+    function parseNotesBlocks(text) {
+      const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
+      const blocks = []
+      let paragraph = []
+      const flush = () => {
+        if (paragraph.length > 0) {
+          blocks.push({ type: 'p', text: paragraph.join('\n') })
+          paragraph = []
+        }
+      }
+      let index = 0
+      const listItem = /^\s{0,3}([-*+]|\d+[.)])\s+(.*)$/
+      while (index < lines.length) {
+        const line = lines[index]
+        if (/^\s*```/.test(line)) {
+          flush()
+          const code = []
+          index++
+          while (index < lines.length && !/^\s*```/.test(lines[index])) {
+            code.push(lines[index])
+            index++
+          }
+          if (index < lines.length) index++
+          blocks.push({ type: 'code', text: code.join('\n') })
+          continue
+        }
+        const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line)
+        if (heading !== null) {
+          flush()
+          blocks.push({ type: 'heading', level: Math.min(heading[1].length, 4), text: heading[2] })
+          index++
+          continue
+        }
+        const item = listItem.exec(line)
+        if (item !== null) {
+          flush()
+          const ordered = /\d/.test(item[1])
+          const items = []
+          while (index < lines.length) {
+            const next = listItem.exec(lines[index])
+            if (next === null || /\d/.test(next[1]) !== ordered) break
+            items.push(next[2])
+            index++
+          }
+          blocks.push({ type: ordered ? 'ol' : 'ul', items })
+          continue
+        }
+        if (/^\s*$/.test(line)) {
+          flush()
+          index++
+          continue
+        }
+        if (/^\s{0,3}([-*_])\s*(?:\1\s*){2,}$/.test(line)) {
+          flush()
+          index++
+          continue
+        }
+        paragraph.push(line)
+        index++
+      }
+      flush()
+      return blocks
+    }
+
+    function NotesMarkdown({ text }) {
+      const blocks = useMemo(() => parseNotesBlocks(text), [text])
+      return h(React.Fragment, null, blocks.map((block, index) => {
+        const key = `b${index}`
+        if (block.type === 'heading') {
+          // Release notes usually open with a level-2 heading; start them at
+          // level 3 so they stay below the page title.
+          return h(block.level <= 2 ? 'h3' : 'h4', { key }, renderNotesInline(block.text, key))
+        }
+        if (block.type === 'p') return h('p', { key }, renderNotesInline(block.text, key))
+        if (block.type === 'code') return h('pre', { key }, h('code', null, block.text))
+        return h(block.type, { key }, block.items.map((item, itemIndex) =>
+          h('li', { key: `i${itemIndex}` }, renderNotesInline(item, `${key}-i${itemIndex}`))))
+      }))
+    }
 
     /**
-     * Confirmation for one package (`subject`) or a whole batch (`batch`).
-     * A batch lists every package and its target version, so one click can
-     * still be reviewed before it replaces that many installations.
+     * The notes box for one target version: loading, the published release, or
+     * a plain explanation of why there is none. A failed read offers a retry.
      */
-    function ConfirmDialog({ open, subject, batch, t, busy, onConfirm, onCancel }) {
-      const boxRef = useRef(null)
-      // The page passes a fresh `onCancel` arrow on every render. Holding the
-      // latest one in a ref keeps the key handler subscribed for the dialog's
-      // lifetime instead of unsubscribing and resubscribing on each render —
-      // the page renders on every progress notice while a batch runs.
-      const cancelRef = useRef(onCancel)
-      cancelRef.current = onCancel
-
-      useEffect(() => {
-        if (!open) return undefined
-        const doc = globalThis.document
-        const onKey = (event) => {
-          if (event.key === 'Escape' && !busy) {
-            event.preventDefault()
-            cancelRef.current()
-            return
-          }
-          if (event.key !== 'Tab') return
-          // The page behind the scrim is only unreachable by pointer; without
-          // this, Tab walks out of the dialog and into that page.
-          const box = boxRef.current
-          if (box === null) return
-          const focusable = box.querySelectorAll(
-            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-          )
-          if (focusable.length === 0) {
-            event.preventDefault()
-            box.focus()
-            return
-          }
-          const first = focusable[0]
-          const last = focusable[focusable.length - 1]
-          const active = doc.activeElement
-          if (event.shiftKey && (active === first || active === box)) {
-            event.preventDefault()
-            last.focus()
-          } else if (!event.shiftKey && active === last) {
-            event.preventDefault()
-            first.focus()
-          }
-        }
-        doc?.addEventListener('keydown', onKey)
-        return () => { doc?.removeEventListener('keydown', onKey) }
-      }, [open, busy])
-
-      useEffect(() => {
-        if (!open) return undefined
-        const doc = globalThis.document
-        const previous = doc?.activeElement
-        boxRef.current?.focus()
-        return () => {
-          if (previous !== undefined && previous !== null && typeof previous.focus === 'function') previous.focus()
-        }
-      }, [open])
-
-      if (!open) return null
-      const single = subject !== null && subject !== undefined
-      const many = Array.isArray(batch) ? batch : []
-      if (!single && many.length === 0) return null
-
-      const body = single
-        ? h('p', { className: 'dsh-pu-modal-text', id: 'dsh-pu-modal-text' },
-          t('confirmUpdate', { name: subject.name, from: subject.from ?? '—', to: subject.to }))
-        : h('div', { className: 'dsh-pu-modal-text', id: 'dsh-pu-modal-text' },
-          h('p', { className: 'dsh-pu-modal-lead' }, t('confirmUpdateAll', { count: String(many.length) })),
-          h('ul', { className: 'dsh-pu-modal-list' },
-            many.map(item => h('li', { key: item.name },
-              h('span', { className: 'dsh-pu-modal-name', title: item.name }, item.name),
-              h('span', { className: 'dsh-pu-modal-ver' }, `${item.from ?? '—'} → ${item.to}`)))))
-
-      return h('div', {
-        className: 'dsh-pu-modal-scrim',
-        onMouseDown: (event) => { if (event.target === event.currentTarget && !busy) onCancel() },
-      },
-      h('div', {
-        className: 'dsh-pu-modal',
-        role: 'dialog',
-        'aria-modal': 'true',
-        'aria-labelledby': 'dsh-pu-modal-title',
-        'aria-describedby': 'dsh-pu-modal-text',
-        tabIndex: -1,
-        ref: boxRef,
-      },
-      h('h2', { className: 'dsh-pu-modal-title', id: 'dsh-pu-modal-title' },
-        single ? t('update') : t('updateAll')),
-      body,
-      h('div', { className: 'dsh-pu-modal-foot' },
-        h('button', { type: 'button', className: 'dsh-pu-btn', onClick: onCancel, disabled: busy }, t('cancel')),
-        h('button', {
-          type: 'button',
-          className: 'dsh-pu-btn',
-          'data-variant': 'primary',
-          onClick: onConfirm,
-          disabled: busy,
-        }, busy ? t('updating') : single ? t('updateNow') : t('updateAllNow')))))
+    function NotesBody({ record, t, onRetry }) {
+      if (record === undefined || record.phase === 'loading') {
+        return h('div', { className: 'dsh-pu-notes', 'data-state': 'muted', role: 'status' },
+          h('span', null, t('notesLoading')))
+      }
+      const result = record.result ?? { status: 'error' }
+      if (result.status === 'ok') {
+        return h('div', { className: 'dsh-pu-notes' },
+          h(NotesMarkdown, { text: result.body }),
+          typeof result.url === 'string' && result.url.length > 0
+            ? h('p', { className: 'dsh-pu-notes-source' },
+              h('a', { href: result.url, target: '_blank', rel: 'noopener noreferrer' }, t('notesSource')))
+            : null)
+      }
+      const message = result.status === 'none'
+        ? t(result.reason === 'no-repository' ? 'notesNoRepository' : 'notesEmpty')
+        : result.status === 'limit' ? t('notesLimited') : t('notesFailed')
+      return h('div', { className: 'dsh-pu-notes', 'data-state': 'muted' },
+        h('span', null, message),
+        result.status === 'none'
+          ? null
+          : h('button', { type: 'button', className: 'dsh-pu-link', onClick: onRetry }, t('notesRetry')))
     }
 
     /* ------------------------------------------------------------------- page */
@@ -1002,6 +1308,9 @@ window.__ModuleLoader__.load({
       const [updatingName, setUpdatingName] = useState(null)
       const [subject, setSubject] = useState(null)
       const [batch, setBatch] = useState(null)
+      const [batchOpen, setBatchOpen] = useState(null)
+      const [notes, setNotes] = useState({})
+      const [notesView, setNotesView] = useState(null)
 
       const aliveRef = useRef(true)
       const busyRef = useRef(false)
@@ -1012,6 +1321,9 @@ window.__ModuleLoader__.load({
       // the render its callback was created in.
       const checksRef = useRef({})
       checksRef.current = checks
+      // Latest release-notes records, so the row and batch panels share one request.
+      const notesRef = useRef({})
+      notesRef.current = notes
       // A read that returns after a newer read started carries older state;
       // the sequence lets it drop itself instead of overwriting the newer list.
       const readSeq = useRef(0)
@@ -1025,6 +1337,56 @@ window.__ModuleLoader__.load({
       // they were created in (a Git check needs the bundle's own source).
       const bundlesRef = useRef([])
       bundlesRef.current = bundles
+      // Row elements, so a row's inline confirmation can be scrolled into view.
+      const rowRefs = useRef(new Map())
+      // The scrolling body, scrolled to its top when a batch confirmation opens.
+      const bodyRef = useRef(null)
+
+      /**
+       * Load the release notes for one offered update, once per target version.
+       * `force` retries a failed read; a read already in flight is never
+       * started twice, and a finished answer is reused.
+       */
+      const loadNotes = useCallback(async (note, force) => {
+        if (note === undefined || note === null || typeof note.key !== 'string') return
+        const existing = notesRef.current[note.key]
+        if (existing !== undefined && (existing.phase === 'loading' || !force)) return
+        setNotes(current => ({ ...current, [note.key]: { phase: 'loading' } }))
+        let result
+        try {
+          result = await fetchReleaseNotes(note)
+        } catch {
+          result = { status: 'error' }
+        }
+        if (!aliveRef.current) return
+        setNotes(current => ({ ...current, [note.key]: { phase: 'done', result } }))
+      }, [])
+
+      // A row confirmation shows the target version's notes; load them as soon
+      // as the confirmation opens, not before the user asks for them.
+      useEffect(() => {
+        if (subject !== null && subject.note !== undefined) void loadNotes(subject.note)
+      }, [subject, loadNotes])
+
+      // The confirmation expands below its row; bring it into view when the
+      // row sits at the bottom edge of the scrolling area.
+      useEffect(() => {
+        if (subject === null) return
+        const row = rowRefs.current.get(subject.name)
+        const detail = row?.querySelector?.('.dsh-pu-detail')
+        if (detail !== undefined && detail !== null && typeof detail.scrollIntoView === 'function') {
+          detail.scrollIntoView({ block: 'nearest' })
+        }
+      }, [subject])
+
+      // A batch confirmation sits above the table; the body may be scrolled to
+      // its lower rows when it opens, so return to the top.
+      useEffect(() => {
+        if (batch === null) return
+        setBatchOpen(null)
+        const body = bodyRef.current
+        if (body !== null && typeof body.scrollTo === 'function') body.scrollTo({ top: 0 })
+      }, [batch])
 
       const updatable = useMemo(
         () => bundles.filter(bundle => checkTarget(bundle) !== undefined),
@@ -1105,9 +1467,18 @@ window.__ModuleLoader__.load({
         if (aliveRef.current) {
           setChecks(current => ({ ...current, [name]: { phase: 'done', list } }))
           setCheckedAt(Date.now())
+          // Fetch the target version's notes together with the check, so
+          // opening them later is instant. loadNotes is keyed by package and
+          // version, so a target already loaded or in flight is not asked for
+          // again.
+          const candidate = updateCandidate(list)
+          if (candidate !== undefined && bundle !== undefined) {
+            const note = noteTargetFor(bundle, candidate, list.registry ?? null)
+            if (note !== undefined) void loadNotes(note)
+          }
         }
         return list
-      }, [resolveManager])
+      }, [resolveManager, loadNotes])
 
       const checkAll = useCallback(async () => {
         if (busyRef.current) return
@@ -1212,11 +1583,11 @@ window.__ModuleLoader__.load({
       const runUpdate = useCallback(async () => {
         const target = subject
         if (target === null) return
-        setSubject(null)
         setNotice(null)
         const outcome = await updateOne(target)
         if (!aliveRef.current) return
         setUpdatingName(null)
+        setSubject(null)
         setNotice({ tone: outcome.tone, text: outcome.text })
         await readBundles()
         if (aliveRef.current) await checkOne(target.name)
@@ -1230,38 +1601,43 @@ window.__ModuleLoader__.load({
       const runUpdateAll = useCallback(async () => {
         const targets = batchRef.current
         if (targets === null || targets.length === 0) return
-        setBatch(null)
         batchRef.current = null
         setNotice(null)
         const updated = []
         const failed = []
         const cancelled = []
         const restarts = []
-        for (const target of targets) {
-          if (!aliveRef.current) return
-          // eslint-disable-next-line no-await-in-loop -- one reinstallation at a time
-          const outcome = await updateOne(target)
-          if (!aliveRef.current) return
-          // A cancellation is neither an update nor a failure; counting it as
-          // failed would make the summary claim a failure that did not happen.
-          if (outcome.cancelled === true) cancelled.push(target.name)
-          else if (!outcome.ok) failed.push(target.name)
-          else {
-            updated.push(target.name)
-            if (outcome.tone === 'warn') restarts.push(target.name)
+        try {
+          for (const target of targets) {
+            if (!aliveRef.current) return
+            // eslint-disable-next-line no-await-in-loop -- one reinstallation at a time
+            const outcome = await updateOne(target)
+            if (!aliveRef.current) return
+            // A cancellation is neither an update nor a failure; counting it as
+            // failed would make the summary claim a failure that did not happen.
+            if (outcome.cancelled === true) cancelled.push(target.name)
+            else if (!outcome.ok) failed.push(target.name)
+            else {
+              updated.push(target.name)
+              if (outcome.tone === 'warn') restarts.push(target.name)
+            }
+            // Reflect each finished package while the rest keep running.
+            setNotice({
+              tone: failed.length > 0 ? 'warn' : 'ok',
+              text: t('bulkProgress', {
+                done: String(updated.length + failed.length + cancelled.length),
+                total: String(targets.length),
+                name: target.name,
+              }),
+            })
           }
-          // Reflect each finished package while the rest keep running.
-          setNotice({
-            tone: failed.length > 0 ? 'warn' : 'ok',
-            text: t('bulkProgress', {
-              done: String(updated.length + failed.length + cancelled.length),
-              total: String(targets.length),
-              name: target.name,
-            }),
-          })
+        } finally {
+          if (aliveRef.current) {
+            setUpdatingName(null)
+            setBatch(null)
+          }
         }
         if (!aliveRef.current) return
-        setUpdatingName(null)
         const parts = []
         // Join package names in the active language's list punctuation; an
         // English reader should not meet a Chinese enumeration comma.
@@ -1312,19 +1688,25 @@ window.__ModuleLoader__.load({
           if (candidate === undefined) continue
           targets.push({
             name: bundle.name,
+            title: localizedText(bundle.meta?.title, localeId) ?? bundle.name,
             from: bundle.version,
             to: candidate.version,
             registry: list.registry,
             spec: candidate.spec,
+            note: noteTargetFor(bundle, candidate, list.registry ?? null),
           })
         }
         if (targets.length === 0) {
           setNotice({ tone: 'ok', text: t('bulkNothing') })
           return
         }
+        // A batch replaces any single-row confirmation or open notes panel, so
+        // only one decision is ever on screen.
+        setSubject(null)
+        setNotesView(null)
         batchRef.current = targets
         setBatch(targets)
-      }, [updatable, checkOne, t])
+      }, [updatable, checkOne, t, localeId])
 
       const updateCount = useMemo(() => updatable.filter((bundle) => {
         const check = checks[bundle.name]
@@ -1335,10 +1717,14 @@ window.__ModuleLoader__.load({
 
       const renderRow = (bundle) => {
         const check = checks[bundle.name]
-        const state = rowState(bundle, check, updatingName === bundle.name)
+        const rowBusy = updatingName === bundle.name
+        const state = rowState(bundle, check, rowBusy)
         const target = state.kind === 'outdated' ? state.target : undefined
         const title = localizedText(bundle.meta?.title, localeId) ?? bundle.name
         const description = localizedText(bundle.meta?.description, localeId) ?? bundle.description
+        const notesTarget = target === undefined ? undefined : noteTargetFor(bundle, target, state.registry ?? null)
+        const confirming = subject !== null && subject.name === bundle.name
+        const showingNotes = notesView !== null && notesView.name === bundle.name
         // A failed check used to render only "check failed"; the cause is shown
         // instead. A row that cannot be checked explains why, too.
         const note = state.kind === 'error'
@@ -1347,11 +1733,136 @@ window.__ModuleLoader__.load({
         // The Host's own words are richer than the mapped sentence, so they win
         // as the hover text when it sent any.
         const tip = typeof state.reason === 'string' && state.reason.length > 0 ? state.reason : note
+
+        // The row's own buttons carry the confirmation, so no dialog covers the
+        // page: updating shows progress, confirming offers cancel and start,
+        // and the default state keeps check, notes and update.
+        let actions
+        if (rowBusy) {
+          actions = [
+            h('button', {
+              key: 'busy',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-variant': 'primary',
+              'data-size': 'sm',
+              disabled: true,
+            }, t('updating')),
+          ]
+        } else if (confirming) {
+          actions = [
+            h('button', {
+              key: 'cancel',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-size': 'sm',
+              disabled: updatingName !== null,
+              onClick: () => { setSubject(null) },
+            }, t('cancel')),
+            h('button', {
+              key: 'confirm',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-variant': 'primary',
+              'data-size': 'sm',
+              disabled: updatingName !== null,
+              onClick: () => { void runUpdate() },
+            }, t('updateNow')),
+          ]
+        } else {
+          actions = [
+            h('button', {
+              key: 'recheck',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-size': 'sm',
+              disabled: checking || updatingName !== null || check?.phase === 'checking' || batch !== null,
+              onClick: () => { void checkOne(bundle.name) },
+            }, check === undefined ? t('checkAll') : t('recheck')),
+            notesTarget === undefined ? null : h('button', {
+              key: 'notes',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-size': 'sm',
+              'aria-expanded': showingNotes,
+              onClick: () => {
+                if (showingNotes) {
+                  setNotesView(null)
+                  return
+                }
+                setNotesView({ name: bundle.name, note: notesTarget })
+                void loadNotes(notesTarget)
+              },
+            }, showingNotes ? t('notesHide') : t('notes')),
+            h('button', {
+              key: 'update',
+              type: 'button',
+              className: 'dsh-pu-btn',
+              'data-variant': 'primary',
+              'data-size': 'sm',
+              disabled: target === undefined || updatingName !== null,
+              onClick: () => {
+                // Starting a single confirmation supersedes any pending batch
+                // or open notes panel, so only one decision is on screen.
+                batchRef.current = null
+                setBatch(null)
+                setBatchOpen(null)
+                setNotesView(null)
+                setSubject({
+                  name: bundle.name,
+                  title,
+                  from: bundle.version,
+                  to: target.version,
+                  registry: state.registry ?? null,
+                  spec: target.spec,
+                  note: notesTarget,
+                })
+              },
+            }, t('update')),
+          ]
+        }
+
+        // The detail sits inside the row's grid, spanning every column, and
+        // pushes the following rows down instead of covering them.
+        let detail
+        if (confirming) {
+          detail = h('div', { className: 'dsh-pu-detail', role: 'cell' },
+            h('p', { className: 'dsh-pu-detail-text' },
+              t('confirmUpdate', { name: subject.title ?? subject.name, from: subject.from ?? '—', to: subject.to })),
+            subject.note === undefined
+              ? null
+              : h('div', { className: 'dsh-pu-notes-section' },
+                h('p', { className: 'dsh-pu-notes-label' }, t('notes')),
+                h(NotesBody, {
+                  record: notes[subject.note.key],
+                  t,
+                  onRetry: () => { void loadNotes(subject.note, true) },
+                })))
+        } else if (showingNotes && notesView !== null) {
+          detail = h('div', { className: 'dsh-pu-detail', role: 'cell' },
+            h('div', { className: 'dsh-pu-detail-head' },
+              h('p', { className: 'dsh-pu-notes-label' }, t('notes')),
+              h('button', {
+                type: 'button',
+                className: 'dsh-pu-link',
+                onClick: () => { setNotesView(null) },
+              }, t('notesHide'))),
+            h(NotesBody, {
+              record: notes[notesView.note.key],
+              t,
+              onRetry: () => { void loadNotes(notesView.note, true) },
+            }))
+        }
+
         return h('div', {
           className: 'dsh-pu-row',
           key: bundle.name,
           role: 'row',
           'data-plugin': bundle.name,
+          ref: (node) => {
+            if (node === null) rowRefs.current.delete(bundle.name)
+            else rowRefs.current.set(bundle.name, node)
+          },
         },
         h('div', { className: 'dsh-pu-ident', role: 'cell' },
           h('div', { className: 'dsh-pu-name', title: bundle.name }, title),
@@ -1368,30 +1879,8 @@ window.__ModuleLoader__.load({
               'data-tone': state.kind === 'error' ? 'error' : 'hint',
               title: tip ?? '',
             }, note)),
-        h('div', { className: 'dsh-pu-actions', role: 'cell' },
-          h('button', {
-            type: 'button',
-            className: 'dsh-pu-btn',
-            'data-size': 'sm',
-            disabled: checking || updatingName !== null || check?.phase === 'checking',
-            onClick: () => { void checkOne(bundle.name) },
-          }, check === undefined ? t('checkAll') : t('recheck')),
-          h('button', {
-            type: 'button',
-            className: 'dsh-pu-btn',
-            'data-variant': 'primary',
-            'data-size': 'sm',
-            disabled: target === undefined || updatingName !== null,
-            onClick: () => {
-              setSubject({
-                name: bundle.name,
-                from: bundle.version,
-                to: target.version,
-                registry: state.registry ?? null,
-                spec: target.spec,
-              })
-            },
-          }, updatingName === bundle.name ? t('updating') : t('update'))))
+        h('div', { className: 'dsh-pu-actions', role: 'cell' }, actions),
+        detail)
       }
 
       const head = h('div', { className: 'dsh-pu-head' },
@@ -1408,7 +1897,8 @@ window.__ModuleLoader__.load({
           h('button', {
             type: 'button',
             className: 'dsh-pu-btn',
-            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null,
+            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null
+              || subject !== null || batch !== null,
             onClick: () => { void checkAll() },
           }, checking ? t('checking') : t('checkAll')),
           // The one-click path: check what is stale, then offer every newer
@@ -1417,7 +1907,8 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dsh-pu-btn',
             'data-variant': 'primary',
-            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null,
+            disabled: listState.phase !== 'ready' || updatable.length === 0 || checking || updatingName !== null
+              || subject !== null || batch !== null,
             onClick: () => { void checkAndUpdateAll() },
           },
           h(IconRefresh, { size: 14 }),
@@ -1435,6 +1926,62 @@ window.__ModuleLoader__.load({
         h('div', { className: 'dsh-pu-spacer' }),
         h('p', { className: 'dsh-pu-stamp' },
           checkedAt === undefined ? t('notChecked') : t('checkedAt', { time: formatTime(checkedAt, localeId) })))
+
+      // The batch confirmation is a panel between the summary and the table:
+      // every target version is listed, notes expand item by item, and the
+      // rows below stay visible instead of being covered by a scrim.
+      const toggleBatchNote = (item) => {
+        const note = item.note
+        if (note === undefined) return
+        if (batchOpen === note.key) {
+          setBatchOpen(null)
+          return
+        }
+        setBatchOpen(note.key)
+        void loadNotes(note)
+      }
+
+      const batchPanel = batch === null ? null : h('div', { className: 'dsh-pu-confirm' },
+        h('p', { className: 'dsh-pu-confirm-lead' }, t('confirmUpdateAll', { count: String(batch.length) })),
+        h('ul', { className: 'dsh-pu-confirm-list' },
+          batch.map((item) => {
+            const note = item.note
+            const isOpen = note !== undefined && batchOpen === note.key
+            return h('li', { key: item.name },
+              h('div', { className: 'dsh-pu-confirm-item' },
+                h('span', { className: 'dsh-pu-confirm-name', title: item.name }, item.title ?? item.name),
+                h('span', { className: 'dsh-pu-confirm-ver' }, `${item.from ?? '—'} → ${item.to}`),
+                note === undefined ? null : h('button', {
+                  type: 'button',
+                  className: 'dsh-pu-link',
+                  'aria-expanded': isOpen,
+                  onClick: () => toggleBatchNote(item),
+                }, isOpen ? t('notesHide') : t('notes'))),
+              isOpen
+                ? h(NotesBody, {
+                  record: notes[note.key],
+                  t,
+                  onRetry: () => { void loadNotes(note, true) },
+                })
+                : null)
+          })),
+        h('div', { className: 'dsh-pu-confirm-foot' },
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            disabled: updatingName !== null,
+            onClick: () => {
+              batchRef.current = null
+              setBatch(null)
+            },
+          }, t('cancel')),
+          h('button', {
+            type: 'button',
+            className: 'dsh-pu-btn',
+            'data-variant': 'primary',
+            disabled: updatingName !== null,
+            onClick: () => { void runUpdateAll() },
+          }, updatingName !== null ? t('updating') : t('updateAllNow'))))
 
       let content
       if (listState.phase === 'loading') {
@@ -1470,7 +2017,7 @@ window.__ModuleLoader__.load({
 
       return h('div', { className: 'dsh-pu-root' },
         head,
-        h('div', { className: 'dsh-pu-body' },
+        h('div', { className: 'dsh-pu-body', ref: bodyRef },
           summary,
           notice === null
             ? null
@@ -1486,22 +2033,14 @@ window.__ModuleLoader__.load({
               'data-size': 'sm',
               onClick: () => { setNotice(null) },
             }, t('close'))),
+          batchPanel,
           content,
           // Every installed plugin may be a local or Git install, which leaves
           // the table full of "not updatable" with no reason on screen.
           listState.phase === 'ready' && bundles.length > 0 && updatable.length === 0
             ? h('p', { className: 'dsh-pu-stamp' }, t('emptyHint'))
             : null,
-          h('p', { className: 'dsh-pu-stamp' }, t('rebootNote'))),
-        h(ConfirmDialog, {
-          open: subject !== null || batch !== null,
-          subject,
-          batch,
-          t,
-          busy: updatingName !== null,
-          onConfirm: () => { if (subject !== null) void runUpdate(); else void runUpdateAll() },
-          onCancel: () => { setSubject(null); setBatch(null); batchRef.current = null },
-        }))
+          h('p', { className: 'dsh-pu-stamp' }, t('rebootNote'))))
     }
 
     /* ------------------------------------------------------------------ apply */
